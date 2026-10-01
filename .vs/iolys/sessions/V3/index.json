@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 3,
+  "sessions": [
+    {
+      "id": "session_dfd52f087bbc439fa6a90ecfa3e16008",
+      "preview": "qual llm estou usando?",
+      "customTitle": null,
+      "updated": "2026-10-01T01:24:10.8960527Z",
+      "provider": "DeepSeek",
+      "model": "deepseek-flash",
+      "hasUnacknowledgedFailure": true,
+      "lastActionStatus": "running",
+      "providerSessionId": "20638fd1-321b-4962-bd15-4c88639885dc",
+      "contextPercent": null
+    }
+  ]
+}

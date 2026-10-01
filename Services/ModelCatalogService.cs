@@ -1,0 +1,253 @@
+using System.Diagnostics;
+using System.Text.Json;
+using AskMyBase.Data;
+using AskMyBase.Models;
+using AskMyBase.Services.Ai;
+
+namespace AskMyBase.Services;
+
+/// <summary>
+/// Catalogo hibrido: uma lista embutida (offline) e uma lista atualizada sob demanda
+/// a partir das APIs da OpenAI, Anthropic e DeepSeek, os provedores usados pelo app.
+/// </summary>
+public sealed class ModelCatalogService
+{
+    private const int NewThresholdDays = 90;
+
+    /// <summary>Provedores realmente usados pela aplicacao; os demais saem do catalogo.</summary>
+    private static readonly string[] SupportedProviders = { "OpenAI", "Anthropic", "DeepSeek" };
+
+    private readonly ModelCatalogRepository _repository;
+
+    public ModelCatalogService(ModelCatalogRepository repository)
+    {
+        _repository = repository;
+    }
+
+    public List<ModelCatalogEntry> GetAll() => _repository.GetAll();
+
+    public List<ModelCatalogEntry> ForProvider(string provider)
+        => _repository.GetAll().Where(e => e.Provider.Equals(provider, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    public List<ModelCatalogEntry> ForProvider(AiProviderKind kind)
+        => ForProvider(AiProviderInfo.CatalogProvider(kind));
+
+    /// <summary>Insere a lista embutida na primeira execucao (nao sobrescreve dados ja sincronizados).</summary>
+    public void EnsureSeeded()
+    {
+        _repository.Upsert(StaticModelCatalog.All);
+        _repository.DeleteProvidersExcept(SupportedProviders);
+        _repository.DeleteNonNativeIds();
+        _repository.RefreshNewFlags(NewThresholdDays);
+    }
+
+    /// <summary>
+    /// Consulta a API do provedor informado, atualiza o catalogo com o que foi encontrado
+    /// e devolve os identificadores dos modelos mais recentes, do mais novo para o mais
+    /// antigo. Usado pelo botao "Atualizar modelos" da tela de Inteligencia Artificial.
+    /// </summary>
+    public async Task<List<string>> RefreshRecentAsync(AiProviderConfig provider, int take,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await ReadLiveModelsAsync(provider, cancellationToken);
+
+        UpsertLive(AiProviderInfo.CatalogProvider(provider.Kind), entries);
+
+        _repository.DeleteNonNativeIds();
+        _repository.RefreshNewFlags(NewThresholdDays);
+
+        return entries
+            .OrderByDescending(e => e.ReleasedUtc ?? DateTime.MinValue)
+            .ThenBy(e => e.ModelId, StringComparer.OrdinalIgnoreCase)
+            .Select(e => e.ModelId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(take <= 0 ? entries.Count : take)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Identificador nativo da API: sem prefixo de agregador ("provedor/modelo") e sem
+    /// sufixo de variante (":batch", ":free"). Formatos assim nao existem nas APIs
+    /// diretas e nao podem ser usados nas chamadas de analise.
+    /// </summary>
+    private static bool IsNativeId(string id)
+        => !id.Contains('/') && !id.Contains(':');
+
+    /// <summary>
+    /// Grava os modelos vindos da API. Quando o provedor nao informa a data de lancamento,
+    /// um modelo visto pela primeira vez e datado de agora para entrar como "recente".
+    /// </summary>
+    private void UpsertLive(string providerName, List<ModelCatalogEntry> entries)
+    {
+        var known = _repository.GetAll()
+            .Where(e => e.Provider.Equals(providerName, StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.ModelId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in entries.Where(e => e.ReleasedUtc is null && !known.Contains(e.ModelId)))
+            entry.ReleasedUtc = DateTime.UtcNow;
+
+        _repository.Upsert(entries);
+    }
+
+    /// <summary>
+    /// Le a lista de modelos da API do provedor e destaca apenas os que podem ser
+    /// chamados: identificadores nativos, com os filtros proprios de cada servico.
+    /// </summary>
+    private async Task<List<ModelCatalogEntry>> ReadLiveModelsAsync(AiProviderConfig provider,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(provider.ApiKey))
+            throw new InvalidOperationException("sem API key cadastrada");
+
+        var isClaude = provider.Kind == AiProviderKind.ClaudeCode;
+
+        if (isClaude && provider.Mode != AiInvocationMode.Api)
+            throw new InvalidOperationException("no modo CLI o provedor nao expoe a lista de modelos");
+
+        var path = isClaude ? "/models?limit=100" : "/models";
+
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            AiHelpers.Endpoint(provider.EffectiveBaseUrl, path));
+
+        if (isClaude)
+        {
+            request.Headers.TryAddWithoutValidation("x-api-key", provider.ApiKey.Trim());
+            request.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
+        }
+        else
+        {
+            request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + provider.ApiKey.Trim());
+        }
+
+        using var response = await AiHttp.Client.SendAsync(request, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"HTTP {(int)response.StatusCode} ao listar os modelos");
+
+        using var document = JsonDocument.Parse(body);
+
+        if (!document.RootElement.TryGetProperty("data", out var data))
+            throw new InvalidOperationException("a resposta nao trouxe a lista de modelos");
+
+        var providerName = AiProviderInfo.CatalogProvider(provider.Kind);
+        var takesOpenAiDates = provider.Kind == AiProviderKind.ChatGpt;
+        var entries = new List<ModelCatalogEntry>();
+
+        foreach (var item in data.EnumerateArray())
+        {
+            var id = item.TryGetProperty("id", out var idValue) ? idValue.GetString() : null;
+
+            if (string.IsNullOrWhiteSpace(id) || !IsNativeId(id!))
+                continue;
+
+            if (takesOpenAiDates && !LooksLikeChatModel(id!))
+                continue;
+
+            var display = item.TryGetProperty("display_name", out var displayValue)
+                ? displayValue.GetString()
+                : null;
+
+            entries.Add(new ModelCatalogEntry
+            {
+                Provider = providerName,
+                ModelId = id!,
+                DisplayName = string.IsNullOrWhiteSpace(display) ? id! : display!,
+                ReleasedUtc = takesOpenAiDates ? ReadUnixSeconds(item, "created") : ReadDate(item, "created_at"),
+                Source = ModelSource.Live,
+                FetchedUtc = DateTime.UtcNow,
+                Notes = "Sincronizado da API de " + providerName + "."
+            });
+        }
+
+        if (entries.Count == 0)
+            throw new InvalidOperationException("a API nao devolveu nenhum modelo utilizavel");
+
+        return entries;
+    }
+
+    private static bool LooksLikeChatModel(string id)
+    {
+        var lower = id.ToLowerInvariant();
+
+        string[] blocked = { "audio", "realtime", "transcribe", "tts", "whisper", "image", "dall-e",
+            "embedding", "moderation", "search", "davinci", "babbage", "sora", "computer-use" };
+
+        if (blocked.Any(lower.Contains))
+            return false;
+
+        return lower.StartsWith("gpt") || lower.StartsWith("o1") || lower.StartsWith("o3")
+               || lower.StartsWith("o4") || lower.StartsWith("chatgpt");
+    }
+
+    private static DateTime? ReadUnixSeconds(JsonElement item, string property)
+    {
+        if (!item.TryGetProperty(property, out var value))
+            return null;
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var seconds) && seconds > 0)
+        {
+            try
+            {
+                return DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private static DateTime? ReadDate(JsonElement item, string property)
+    {
+        if (!item.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.String)
+            return null;
+
+        return DateTime.TryParse(value.GetString(), null, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+            ? parsed.ToUniversalTime()
+            : null;
+    }
+}
+
+/// <summary>Lista embutida, usada offline e como base antes da primeira sincronizacao.</summary>
+public static class StaticModelCatalog
+{
+    private static ModelCatalogEntry Entry(string provider, string modelId, string displayName, string note)
+        => new()
+        {
+            Provider = provider,
+            ModelId = modelId,
+            DisplayName = displayName,
+            Source = ModelSource.Static,
+            FetchedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            Notes = note
+        };
+
+    public static IReadOnlyList<ModelCatalogEntry> All { get; } = new List<ModelCatalogEntry>
+    {
+        // OpenAI / ChatGPT
+        Entry("OpenAI", "gpt-5.1", "GPT-5.1", "Familia de fronteira da OpenAI para raciocinio e codigo."),
+        Entry("OpenAI", "gpt-5", "GPT-5", "Modelo de fronteira da OpenAI."),
+        Entry("OpenAI", "gpt-5-mini", "GPT-5 mini", "Versao leve e mais barata da familia GPT-5."),
+        Entry("OpenAI", "gpt-4.1", "GPT-4.1", "Boa janela de contexto e seguimento de instrucoes."),
+        Entry("OpenAI", "gpt-4.1-mini", "GPT-4.1 mini", "Custo reduzido para tarefas simples."),
+        Entry("OpenAI", "gpt-4o", "GPT-4o", "Modelo multimodal consolidado."),
+        Entry("OpenAI", "gpt-4o-mini", "GPT-4o mini", "Custo muito baixo, bom para resumos."),
+        Entry("OpenAI", "o3", "o3", "Raciocinio avancado."),
+        Entry("OpenAI", "o4-mini", "o4-mini", "Raciocinio com custo reduzido."),
+
+        // Anthropic / Claude Code
+        Entry("Anthropic", "claude-sonnet-4-5", "Claude Sonnet 4.5", "Equilibrio entre qualidade e custo; usado pelo Claude Code."),
+        Entry("Anthropic", "claude-opus-4-1", "Claude Opus 4.1", "Modelo mais forte da familia Claude 4."),
+        Entry("Anthropic", "claude-haiku-4-5", "Claude Haiku 4.5", "Rapido e economico."),
+        Entry("Anthropic", "claude-3-7-sonnet-latest", "Claude 3.7 Sonnet", "Geracao anterior, ainda disponivel."),
+        Entry("Anthropic", "claude-3-5-haiku-latest", "Claude 3.5 Haiku", "Geracao anterior economica."),
+
+        // DeepSeek
+        Entry("DeepSeek", "deepseek-chat", "DeepSeek Chat (V3)", "Modelo geral, API compativel com OpenAI."),
+        Entry("DeepSeek", "deepseek-reasoner", "DeepSeek Reasoner (R1)", "Raciocinio passo a passo, custo baixo."),
+    };
+}

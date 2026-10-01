@@ -1,0 +1,5 @@
+Vers├úo do MSBuild 18.10.1-1.26427.6+3cd27c13e para .NET Framework
+
+  Determinando os projetos a serem restaurados...
+  D:\Softs\Projetos\AskMyBase\AskMyBase.csproj restaurado (em 16,09 seg).
+d:\softs\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\Microsoft.Common.CurrentVersion.targets(2453,5): warning MSB3101: N├úo foi poss├¡vel gravar o arquivo de estado "obj\Debug\net10.0-windows\AskMyBase.csproj.AssemblyReference.cache". O processo n├úo pode acessar o arquivo 'D:\Softs\Projetos\AskMyBase\obj\Debug\net10.0-windows\AskMyBase.csproj.AssemblyReference.cache' porque ele est├í sendo usado por outro processo. [D:\Softs\Projetos\AskMyBase\AskMyBase.csproj]

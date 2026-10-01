@@ -1,0 +1,5 @@
+Vers├úo do MSBuild 18.10.1-1.26427.6+3cd27c13e para .NET Framework
+
+  Determinando os projetos a serem restaurados...
+  Todos os projetos est├úo atualizados para restaura├º├úo.
+D:\Softs\Projetos\AskMyBase\Ui\UiTheme.cs(83,19): error CS0246: O nome do tipo ou do namespace "ButtonAdv" n├úo pode ser encontrado (est├í faltando uma diretiva using ou uma refer├¬ncia de assembly?) [D:\Softs\Projetos\AskMyBase\AskMyBase.csproj]
