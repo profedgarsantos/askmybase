@@ -17,7 +17,7 @@ internal enum NoticeKind
 /// mensagem e o botao de confirmacao (OK, ou Sim/Nao quando for uma pergunta).
 /// Substitui as mensagens que antes apareciam apenas na barra de status.
 /// </summary>
-internal sealed class NoticeForm : KryptonForm
+internal sealed class NoticeForm : AppForm
 {
     private const int Edge = 18;
     private const int DialogWidth = 470;

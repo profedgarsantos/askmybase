@@ -140,7 +140,7 @@ public sealed class AnalysisService
 
             var provider = CloneWithModel(request.Provider, request.Model);
 
-            var systemPrompt = AiPromptBuilder.BuildSystemPrompt(request.Rules, request.ExtraInstructions);
+            var systemPrompt = AiPromptBuilder.BuildSystemPrompt(request.Rules, request.ExtraInstructions, request.Connection.Kind);
             var userPrompt = AiPromptBuilder.BuildUserPrompt(request.Question, schema, samples,
                 request.SourceCodeDigest, request.Questions);
 
@@ -229,7 +229,36 @@ public sealed class AnalysisService
                 }, progress, cancellationToken);
             }
 
+            var connector = _connectors.For(request.Connection);
             var client = AiClientFactory.Create(provider);
+
+            // Bancos NoSQL (MongoDB/Firestore) nao usam SQL: a IA responde diretamente
+            // a partir da estrutura, das amostras de documentos e das regras.
+            if (!connector.SupportsSql)
+            {
+                progress?.Invoke($"Consultando {provider.Display} ({provider.EffectiveModel}) sobre a estrutura...");
+
+                var noSqlSystem = AiPromptBuilder.BuildNoSqlSystemPrompt(request.Rules, request.ExtraInstructions);
+                var noSqlUser = AiPromptBuilder.BuildNoSqlUserPrompt(request.Question, schema, samples, request.SourceCodeDigest);
+                var noSqlResponse = await client.CompleteAsync(provider, noSqlSystem, noSqlUser, cancellationToken);
+
+                WriteRun(request, provider, schema, noSqlResponse.Ok,
+                    noSqlResponse.Ok ? noSqlResponse.Content : string.Empty, noSqlResponse.Error, noSqlResponse.ElapsedMs);
+
+                return new AskOutcome
+                {
+                    Ok = noSqlResponse.Ok,
+                    Error = noSqlResponse.Error,
+                    Sql = string.Empty,
+                    Data = $"{DatabaseKindInfo.Display(request.Connection.Kind)} nao usa SQL: a resposta foi gerada "
+                        + "pela IA com a estrutura, as amostras de documentos e as regras da conexao.",
+                    Answer = noSqlResponse.Ok ? noSqlResponse.Content : string.Empty,
+                    ElapsedMs = noSqlResponse.ElapsedMs,
+                    ProviderName = provider.Display,
+                    Model = provider.EffectiveModel,
+                    Schema = schema
+                };
+            }
 
             progress?.Invoke($"Gerando SQL com {provider.Display} ({provider.EffectiveModel})...");
 
@@ -241,16 +270,11 @@ public sealed class AnalysisService
                 return new AskOutcome { Ok = false, Error = sqlResponse.Error, ElapsedMs = sqlResponse.ElapsedMs, Schema = schema };
 
             var sql = CleanSql(sqlResponse.Content);
-            var connector = _connectors.For(request.Connection);
             var data = string.Empty;
 
             if (string.IsNullOrWhiteSpace(sql))
             {
                 data = "(nenhuma consulta de leitura foi gerada)";
-            }
-            else if (!connector.SupportsSql)
-            {
-                data = "O banco nao aceita SQL; a resposta foi gerada apenas com a estrutura e as regras.";
             }
             else
             {
@@ -261,35 +285,14 @@ public sealed class AnalysisService
 
             progress?.Invoke($"Analisando o resultado com {provider.Display}...");
 
-            var answerSystem = AiPromptBuilder.BuildSystemPrompt(request.Rules, request.ExtraInstructions);
-            var answerUser = AiPromptBuilder.BuildAnswerPrompt(request.Question, sql, data);
+            var answerSystem = AiPromptBuilder.BuildSystemPrompt(request.Rules, request.ExtraInstructions, request.Connection.Kind);
+            var answerUser = AiPromptBuilder.BuildAnswerPrompt(request.Question, sql, data, request.Connection.Kind);
             var answerResponse = await client.CompleteAsync(provider, answerSystem, answerUser, cancellationToken);
 
             var elapsed = sqlResponse.ElapsedMs + answerResponse.ElapsedMs;
 
-            try
-            {
-                _runs.Insert(new AnalysisRun
-                {
-                    ConnectionId = request.Connection.Id == 0 ? null : request.Connection.Id,
-                    ConnectionName = request.Connection.Name,
-                    ProviderId = request.Provider.Id == 0 ? null : request.Provider.Id,
-                    ProviderName = provider.Display,
-                    Model = provider.EffectiveModel,
-                    Question = request.Question,
-                    SchemaDigest = schema?.Summary ?? string.Empty,
-                    RulesDigest = string.Join("; ", request.Rules.Where(r => r.IsEnabled).Select(r => r.Name)),
-                    ResultText = answerResponse.Ok ? answerResponse.Content : string.Empty,
-                    ElapsedMs = elapsed,
-                    Success = answerResponse.Ok,
-                    ErrorMessage = answerResponse.Error,
-                    CreatedUtc = DateTime.UtcNow
-                });
-            }
-            catch (Exception ex)
-            {
-                AppPathsLog("Falha ao gravar o historico da analise: " + ex.Message);
-            }
+            WriteRun(request, provider, schema, answerResponse.Ok,
+                answerResponse.Ok ? answerResponse.Content : string.Empty, answerResponse.Error, elapsed);
 
             return new AskOutcome
             {
@@ -307,6 +310,35 @@ public sealed class AnalysisService
         catch (Exception ex)
         {
             return new AskOutcome { Ok = false, Error = ex.Message, Schema = schema };
+        }
+    }
+
+    /// <summary>Grava o historico da analise, sem interromper o fluxo em caso de falha.</summary>
+    private void WriteRun(AnalysisRequest request, AiProviderConfig provider, DatabaseSchema? schema,
+        bool ok, string resultText, string error, long elapsedMs)
+    {
+        try
+        {
+            _runs.Insert(new AnalysisRun
+            {
+                ConnectionId = request.Connection.Id == 0 ? null : request.Connection.Id,
+                ConnectionName = request.Connection.Name,
+                ProviderId = request.Provider.Id == 0 ? null : request.Provider.Id,
+                ProviderName = provider.Display,
+                Model = provider.EffectiveModel,
+                Question = request.Question,
+                SchemaDigest = schema?.Summary ?? string.Empty,
+                RulesDigest = string.Join("; ", request.Rules.Where(r => r.IsEnabled).Select(r => r.Name)),
+                ResultText = resultText,
+                ElapsedMs = elapsedMs,
+                Success = ok,
+                ErrorMessage = error,
+                CreatedUtc = DateTime.UtcNow
+            });
+        }
+        catch (Exception ex)
+        {
+            AppPathsLog("Falha ao gravar o historico da analise: " + ex.Message);
         }
     }
 

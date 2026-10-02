@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AskMyBase.Models;
 using AskMyBase.Services;
 using AskMyBase.Services.Database;
@@ -12,11 +13,13 @@ namespace AskMyBase.Ui.Forms;
 /// estrutura (com os relacionamentos) gerado pela IA escolhida e, a partir
 /// desse resumo, cria as regras da conexão.
 /// </summary>
-public partial class SchemaForm : KryptonForm
+public partial class SchemaForm : AppForm
 {
     private readonly ConnectionProfile _connection;
     private List<AiProviderConfig> _providers = new();
     private bool _busy;
+
+    private bool IsNoSql => DatabaseKindInfo.IsNoSql(_connection.Kind);
 
     public SchemaForm(ConnectionProfile connection)
     {
@@ -28,7 +31,9 @@ public partial class SchemaForm : KryptonForm
         // Windows Forms nao consegue processar chamadas com tuplas e delegates.
         UiTheme.FillBanner(pnlTop,
             "Estrutura",
-            "Resumo da estrutura do banco interpretado pela IA, com os relacionamentos entre as tabelas.");
+            IsNoSql
+                ? "Resumo da estrutura do banco NoSQL interpretado pela IA, com as referências entre as coleções."
+                : "Resumo da estrutura do banco interpretado pela IA, com os relacionamentos entre as tabelas.");
 
         Text = $"Estrutura — {connection.Display}";
     }
@@ -37,18 +42,32 @@ public partial class SchemaForm : KryptonForm
     {
         base.OnLoad(e);
 
-        txtHelp.Text =
-            "Estrutura do banco\r\n\r\n" +
-            "Esta tela lê a estrutura atual do banco diretamente da conexão selecionada — tabelas, " +
-            "colunas, chaves primárias e, principalmente, os relacionamentos (chaves estrangeiras) " +
-            "declarados no próprio banco.\r\n\r\n" +
-            "Em vez de exibir a lista de tabelas e colunas, a estrutura é enviada à IA selecionada " +
-            "acima, que devolve um resumo analítico: visão geral, entidades principais, " +
-            "relacionamentos, regras de negócio implícitas, riscos e recomendações.\r\n\r\n" +
-            "O resumo fica guardado nesta conexão e é reaproveitado nas próximas aberturas da tela.\r\n\r\n" +
-            "Use \"Ler e resumir\" sempre que o banco mudar. As regras técnicas desta conexão são " +
-            "criadas na tela Regras, a partir deste resumo e do código-fonte do projeto — quando " +
-            "a pasta é informada lá.";
+        txtHelp.Text = IsNoSql
+            ? "Estrutura do banco NoSQL\r\n\r\n" +
+              "Esta tela lê a estrutura atual do banco diretamente da conexão selecionada — as coleções " +
+              "e os campos inferidos a partir de amostras de documentos (o NoSQL não declara chaves " +
+              "estrangeiras nem tabelas).\r\n\r\n" +
+              "Em vez de exibir a lista de coleções e campos, a estrutura é enviada à IA selecionada " +
+              "acima, que devolve um resumo analítico: visão geral, entidades principais, referências " +
+              "entre coleções, regras de negócio implícitas, riscos e recomendações.\r\n\r\n" +
+              "O resumo fica guardado nesta conexão e é reaproveitado nas próximas aberturas da tela.\r\n\r\n" +
+              "Use \"Ler e resumir\" sempre que a base mudar. As regras desta conexão são criadas na " +
+              "tela Regras, a partir deste resumo e do código-fonte do projeto — quando a pasta é " +
+              "informada lá."
+            : "Estrutura do banco\r\n\r\n" +
+              "Esta tela lê a estrutura atual do banco diretamente da conexão selecionada — tabelas, " +
+              "colunas, chaves primárias e, principalmente, os relacionamentos (chaves estrangeiras) " +
+              "declarados no próprio banco.\r\n\r\n" +
+              "Em vez de exibir a lista de tabelas e colunas, a estrutura é enviada à IA selecionada " +
+              "acima, que devolve um resumo analítico: visão geral, entidades principais, " +
+              "relacionamentos, regras de negócio implícitas, riscos e recomendações.\r\n\r\n" +
+              "O resumo fica guardado nesta conexão e é reaproveitado nas próximas aberturas da tela.\r\n\r\n" +
+              "Use \"Ler e resumir\" sempre que o banco mudar. As regras técnicas desta conexão são " +
+              "criadas na tela Regras, a partir deste resumo e do código-fonte do projeto — quando " +
+              "a pasta é informada lá.";
+
+        if (IsNoSql)
+            hgSchema.ValuesSecondary.Heading = "Coleções, campos e referências interpretados pela IA";
 
         LoadProviders();
         ShowSummary();
@@ -68,7 +87,11 @@ public partial class SchemaForm : KryptonForm
                 cboProvider.Items.Add(provider.Display + " — " + provider.ModeDisplay);
 
             if (cboProvider.Items.Count > 0)
-                cboProvider.SelectedIndex = 0;
+            {
+                // Seleciona o provedor padrao definido na tela de Inteligencia Artificial.
+                var index = AppServices.Current.Providers.IndexOfDefault(_providers);
+                cboProvider.SelectedIndex = index >= 0 ? index : 0;
+            }
             else
                 SetStatus("Cadastre e teste uma IA na tela de Inteligência Artificial.", UiTheme.Danger);
         }
@@ -95,7 +118,7 @@ public partial class SchemaForm : KryptonForm
         try
         {
             var models = AppServices.Current.Catalog
-                .ForProvider(provider.Kind)
+                .ForProvider(provider)
                 .Select(m => m.ModelId)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(m => m, StringComparer.OrdinalIgnoreCase)
@@ -106,7 +129,7 @@ public partial class SchemaForm : KryptonForm
             foreach (var model in models)
                 cboModel.Items.Add(model);
 
-            cboModel.Text = provider.EffectiveModel;
+            cboModel.Text = AppServices.Current.Providers.ModelFor(provider);
         }
         catch (Exception ex)
         {
@@ -118,10 +141,65 @@ public partial class SchemaForm : KryptonForm
 
     private void ShowSummary()
     {
-        txtSummary.Text = string.IsNullOrWhiteSpace(_connection.SchemaSummary)
+        var summary = string.IsNullOrWhiteSpace(_connection.SchemaSummary)
             ? "Nenhum resumo da estrutura foi gerado ainda.\r\n\r\n"
               + "Escolha a IA e o modelo acima e clique em \"Ler e resumir\"."
             : _connection.SchemaSummary;
+
+        MarkdownRenderer.Render(rtbSummary, summary);
+    }
+
+    /// <summary>
+    /// Gera o PDF do resumo da estrutura desta conexão. O cabeçalho identifica a
+    /// conexão e o banco de dados usados na leitura.
+    /// </summary>
+    private void OnGeneratePdf(object? sender, EventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_connection.SchemaSummary))
+        {
+            UiTheme.Warn(this, "Leia e resuma a estrutura antes de gerar o PDF.");
+            return;
+        }
+
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Salvar estrutura em PDF",
+            Filter = "PDF (*.pdf)|*.pdf",
+            FileName = $"askmybase-estrutura-{SafeFileName(_connection.Name)}-{DateTime.Now:yyyyMMdd-HHmm}.pdf"
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        UiTheme.BeginWait(this, "Gerando o PDF da estrutura...");
+
+        try
+        {
+            var company = AppServices.Current.Company.Load();
+            new ReportPdfService(company).BuildSchema(_connection, dialog.FileName);
+
+            SetStatus("PDF gerado em " + dialog.FileName, UiTheme.Success);
+
+            // Abre o arquivo para o usuário conferir o resultado.
+            Process.Start(new ProcessStartInfo { FileName = dialog.FileName, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Falha ao gerar o PDF: " + ex.Message, UiTheme.Danger);
+        }
+        finally
+        {
+            UiTheme.EndWait();
+        }
+    }
+
+    /// <summary>Limpa o nome da conexão para virar nome de arquivo válido.</summary>
+    private static string SafeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string((name ?? string.Empty).Where(c => !invalid.Contains(c)).ToArray()).Trim();
+
+        return cleaned.Length == 0 ? "estrutura" : cleaned;
     }
 
     private async void OnReadSchema(object? sender, EventArgs e) => await ReadAndSummarizeAsync();
@@ -145,7 +223,7 @@ public partial class SchemaForm : KryptonForm
 
             if (schema.Tables.Count == 0)
             {
-                SetStatus("O banco não retornou tabelas para esta conexão.", UiTheme.Danger);
+                SetStatus(EmptySchemaMessage(), UiTheme.Danger);
                 return;
             }
 
@@ -180,6 +258,16 @@ public partial class SchemaForm : KryptonForm
 
     // ---------------- Auxiliares ----------------
 
+    /// <summary>Explica por que a estrutura veio vazia, conforme o tipo da conexão.</summary>
+    private string EmptySchemaMessage() => _connection.Kind switch
+    {
+        DatabaseKind.MongoDb => _connection.Databases.Count == 0
+            ? "O MongoDB não retornou coleções. Informe o banco de dados na conexão (Configurações) ou escolha um banco que tenha dados."
+            : $"O MongoDB não retornou coleções em '{_connection.DatabasesDisplay}'. Confira o nome do banco informado na conexão.",
+        DatabaseKind.Firebase => "O Firestore não retornou coleções raiz. Confira o ProjectId, o DatabaseId e o arquivo de credenciais, e verifique se o projeto tem coleções na raiz.",
+        _ => "O banco não retornou tabelas para esta conexão."
+    };
+
     private void OnClose(object? sender, EventArgs e) => Close();
 
     private void SetBusy(bool busy)
@@ -188,6 +276,7 @@ public partial class SchemaForm : KryptonForm
         Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
 
         btnRead.Enabled = !busy;
+        btnPdf.Enabled = !busy;
         cboProvider.Enabled = !busy;
         cboModel.Enabled = !busy;
     }

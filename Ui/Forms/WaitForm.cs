@@ -8,7 +8,7 @@ namespace AskMyBase.Ui.Forms;
 /// mensagem corrente e uma barra de progresso animada. Nao e modal: a interface
 /// continua respondendo e o texto pode ser atualizado durante a operacao.
 /// </summary>
-internal sealed class WaitForm : KryptonForm
+internal sealed class WaitForm : AppForm
 {
     private readonly KryptonLabel _message;
 

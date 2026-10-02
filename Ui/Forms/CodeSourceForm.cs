@@ -11,7 +11,7 @@ namespace AskMyBase.Ui.Forms;
 /// botoes de acao embaixo. Le a pasta do projeto, monta o resumo do codigo e
 /// usa a IA escolhida para gerar regras de negocio.
 /// </summary>
-internal sealed partial class CodeSourceForm : KryptonForm
+internal sealed partial class CodeSourceForm : AppForm
 {
     private sealed class FileRow
     {
@@ -64,7 +64,11 @@ internal sealed partial class CodeSourceForm : KryptonForm
                 cboProvider.Items.Add(provider.Display + " — " + provider.ModeDisplay);
 
             if (cboProvider.Items.Count > 0)
-                cboProvider.SelectedIndex = 0;
+            {
+                // Seleciona o provedor padrao definido na tela de Inteligencia Artificial.
+                var index = AppServices.Current.Providers.IndexOfDefault(_providers);
+                cboProvider.SelectedIndex = index >= 0 ? index : 0;
+            }
         }
         catch (Exception ex)
         {
@@ -76,7 +80,7 @@ internal sealed partial class CodeSourceForm : KryptonForm
 
     private void OnBrowseClick(object? sender, EventArgs e) => PickFolder();
 
-    private void OnScanClick(object? sender, EventArgs e) => Scan();
+    private async void OnScanClick(object? sender, EventArgs e) => await ScanAsync();
 
     private void OnClearClick(object? sender, EventArgs e) => Clear();
 
@@ -92,13 +96,13 @@ internal sealed partial class CodeSourceForm : KryptonForm
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
             txtFolder.Text = dialog.SelectedPath;
-            Scan();
+            _ = ScanAsync();
         }
     }
 
     private void OnGenerateClick(object? sender, EventArgs e) => GenerateRules();
 
-    private void Scan()
+    private async Task ScanAsync()
     {
         var folder = txtFolder.Text.Trim();
 
@@ -108,23 +112,22 @@ internal sealed partial class CodeSourceForm : KryptonForm
             return;
         }
 
-        Cursor = Cursors.WaitCursor;
-        Notify("Lendo os arquivos da pasta...", UiTheme.Muted);
-        UiTheme.BeginWait(this, "Lendo os arquivos da pasta...");
+        var options = new SourceScanOptions
+        {
+            MaxFiles = (int)numMaxFiles.Value,
+            MaxTotalChars = (int)numMaxChars.Value,
+            Extensions = txtExtensions.Text
+                .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(e => e.StartsWith('.') ? e : "." + e)
+                .ToList()
+        };
 
         try
         {
-            var options = new SourceScanOptions
-            {
-                MaxFiles = (int)numMaxFiles.Value,
-                MaxTotalChars = (int)numMaxChars.Value,
-                Extensions = txtExtensions.Text
-                    .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(e => e.StartsWith('.') ? e : "." + e)
-                    .ToList()
-            };
-
-            var scan = SourceCodeScanner.Scan(folder, options);
+            // A leitura da pasta roda em segundo plano: a janela de espera aparece
+            // antes do trabalho e a tela continua respondendo durante a leitura.
+            var scan = await UiTheme.RunBusyAsync(this, "Lendo os arquivos da pasta...",
+                () => SourceCodeScanner.Scan(folder, options));
 
             _scan = scan;
             AppServices.Current.LastScan = scan;
@@ -136,11 +139,6 @@ internal sealed partial class CodeSourceForm : KryptonForm
         catch (Exception ex)
         {
             Notify("Falha ao ler a pasta: " + ex.Message, UiTheme.Danger);
-        }
-        finally
-        {
-            UiTheme.EndWait();
-            Cursor = Cursors.Default;
         }
     }
 
@@ -181,8 +179,12 @@ internal sealed partial class CodeSourceForm : KryptonForm
 
         try
         {
+            // Respeita o modelo padrao definido na tela de Inteligencia Artificial quando
+            // este for o provedor padrao das telas.
+            var model = AppServices.Current.Providers.ModelFor(provider);
+
             var result = await AppServices.Current.RuleGenerator.GenerateFromSourceCodeAsync(
-                provider, _scan.Digest, _connection.Id, (int)numMaxRules.Value);
+                provider, _scan.Digest, _connection.Id, model, (int)numMaxRules.Value);
 
             if (result.Ok)
             {

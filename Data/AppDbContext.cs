@@ -78,7 +78,7 @@ public sealed class AppDbContext : DbContext
         {
             b.ToTable("AiProviders");
             b.HasKey(x => x.Id);
-            b.HasIndex(x => x.Kind).IsUnique();
+            // Sem indice unico em Kind: o usuario pode cadastrar varios provedores personalizados.
             b.Property(x => x.Kind).HasConversion<string>();
             b.Property(x => x.Mode).HasConversion<string>();
 

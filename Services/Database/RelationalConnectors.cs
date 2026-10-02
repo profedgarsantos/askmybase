@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using AskMyBase.Models;
 using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using MySqlConnector;
 using Npgsql;
 
@@ -21,8 +22,14 @@ public abstract class RelationalConnectorBase : IDatabaseConnector
     protected abstract string QuoteIdentifier(string identifier);
     protected virtual string TestQuery => "SELECT 1";
 
+    /// <summary>Converte a excecao do driver em uma mensagem exibivel ao usuario.</summary>
+    protected virtual string DescribeException(Exception ex, ConnectionProfile profile) => ex.Message;
+
     /// <summary>Consulta que devolve o nome dos bancos do servidor (1 coluna).</summary>
     protected virtual string DatabasesQuery => string.Empty;
+
+    /// <summary>Consulta alternativa que inclui tambem os bancos de sistema (opcional).</summary>
+    protected virtual string SystemDatabasesQuery => string.Empty;
 
     /// <summary>
     /// Banco usado apenas para listar os bancos do servidor. A listagem precisa
@@ -35,6 +42,7 @@ public abstract class RelationalConnectorBase : IDatabaseConnector
         DatabaseKind.MySql => new MySqlConnection(BuildConnectionString(profile)),
         DatabaseKind.PostgreSql => new NpgsqlConnection(BuildConnectionString(profile)),
         DatabaseKind.SqlServer => new SqlConnection(BuildConnectionString(profile)),
+        DatabaseKind.Sqlite => new SqliteConnection(BuildConnectionString(profile)),
         _ => throw new NotSupportedException($"Banco '{Kind}' nao e relacional.")
     };
 
@@ -57,7 +65,12 @@ public abstract class RelationalConnectorBase : IDatabaseConnector
         catch (Exception ex)
         {
             watch.Stop();
-            return TestResult.Failure(ex, ValueConvert.MillisecondsSince(watch));
+            return new TestResult
+            {
+                Ok = false,
+                Message = DescribeException(ex, profile),
+                ElapsedMs = ValueConvert.MillisecondsSince(watch)
+            };
         }
     }
 
@@ -66,6 +79,12 @@ public abstract class RelationalConnectorBase : IDatabaseConnector
     {
         if (string.IsNullOrWhiteSpace(DatabasesQuery))
             return Array.Empty<string>();
+
+        // A opcao "exibir todos os bancos" troca a consulta pela versao que inclui
+        // os bancos de sistema (mysql/information_schema/postgres).
+        var query = profile.Extra.GetBool("ShowAllDatabases") && !string.IsNullOrWhiteSpace(SystemDatabasesQuery)
+            ? SystemDatabasesQuery
+            : DatabasesQuery;
 
         // Consulta o servidor (e nao o banco em edicao) para que a lista apareca
         // mesmo antes de o usuario informar o primeiro banco.
@@ -80,7 +99,7 @@ public abstract class RelationalConnectorBase : IDatabaseConnector
         await connection.OpenAsync(cancellationToken);
 
         await using var command = connection.CreateCommand();
-        command.CommandText = DatabasesQuery;
+        command.CommandText = query;
         command.CommandTimeout = 30;
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -110,7 +129,7 @@ public abstract class RelationalConnectorBase : IDatabaseConnector
         return databases;
     }
 
-    public async Task<DatabaseSchema> ReadSchemaAsync(ConnectionProfile profile,
+    public virtual async Task<DatabaseSchema> ReadSchemaAsync(ConnectionProfile profile,
         CancellationToken cancellationToken = default)
     {
         var databases = ResolveDatabases(profile);
@@ -455,6 +474,12 @@ public sealed class MySqlConnectorService : RelationalConnectorBase
         WHERE SCHEMA_NAME NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
         ORDER BY SCHEMA_NAME
         """;
+
+    protected override string SystemDatabasesQuery => """
+        SELECT SCHEMA_NAME
+        FROM information_schema.SCHEMATA
+        ORDER BY SCHEMA_NAME
+        """;
 }
 
 public sealed class PostgreSqlConnectorService : RelationalConnectorBase
@@ -532,6 +557,12 @@ public sealed class PostgreSqlConnectorService : RelationalConnectorBase
         SELECT datname
         FROM pg_database
         WHERE datistemplate = false AND datallowconn = true
+        ORDER BY datname
+        """;
+
+    protected override string SystemDatabasesQuery => """
+        SELECT datname
+        FROM pg_database
         ORDER BY datname
         """;
 
@@ -630,4 +661,139 @@ public sealed class SqlServerConnectorService : RelationalConnectorBase
         """;
 
     protected override string DefaultCatalog => "master";
+}
+
+/// <summary>
+/// Conector para bancos SQLite (arquivo local). O caminho do arquivo fica no
+/// campo "Servidor / IP" ou na connection string; a senha e opcional e atende
+/// bases cifradas com SQLCipher. A conexao e aberta somente para leitura.
+/// </summary>
+public sealed class SqliteConnectorService : RelationalConnectorBase
+{
+    public override DatabaseKind Kind => DatabaseKind.Sqlite;
+
+    protected override string QuoteIdentifier(string identifier) => $"\"{identifier}\"";
+
+    /// <summary>
+    /// O "SELECT 1" nao le o arquivo, entao um arquivo invalido passaria no teste.
+    /// Consultar o catalogo forca a leitura da primeira pagina e revela o cabecalho
+    /// invalido (arquivo que nao e banco ou senha errada num banco cifrado).
+    /// </summary>
+    protected override string TestQuery => "SELECT count(*) FROM sqlite_master";
+
+    protected override string BuildConnectionString(ConnectionProfile profile)
+    {
+        if (!string.IsNullOrWhiteSpace(profile.ConnectionString))
+            return profile.ConnectionString;
+
+        var builder = new SqliteConnectionStringBuilder
+        {
+            DataSource = SqlitePath(profile),
+            Mode = SqliteOpenMode.ReadOnly
+        };
+
+        if (!string.IsNullOrWhiteSpace(profile.Password))
+            builder.Password = profile.Password;
+
+        return builder.ConnectionString;
+    }
+
+    /// <summary>Caminho do arquivo, informado no campo Host ou na connection string.</summary>
+    private static string SqlitePath(ConnectionProfile profile)
+    {
+        if (!string.IsNullOrWhiteSpace(profile.Host))
+            return profile.Host.Trim();
+
+        if (!string.IsNullOrWhiteSpace(profile.ConnectionString))
+        {
+            try
+            {
+                return new SqliteConnectionStringBuilder(profile.ConnectionString).DataSource;
+            }
+            catch
+            {
+                // Connection string invalida: cai no caminho vazio.
+            }
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>O nome exibido do banco e o do proprio arquivo.</summary>
+    public override async Task<DatabaseSchema> ReadSchemaAsync(ConnectionProfile profile,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var schema = await base.ReadSchemaAsync(profile, cancellationToken);
+            var path = SqlitePath(profile);
+
+            if (!string.IsNullOrWhiteSpace(path))
+                schema.Database = Path.GetFileName(path);
+
+            return schema;
+        }
+        catch (Exception ex)
+        {
+            // Traduz o erro do driver para uma mensagem clara (ex.: senha errada).
+            throw new InvalidOperationException(DescribeException(ex, profile), ex);
+        }
+    }
+
+    /// <summary>
+    /// Traduz os erros mais comuns do SQLite. O codigo 26 (NOTADB) e ambiguo:
+    /// aparece tanto para um arquivo que nao e banco quanto para senha errada
+    /// num arquivo cifrado (SQLCipher). A mensagem orienta o usuario nos dois casos.
+    /// </summary>
+    protected override string DescribeException(Exception ex, ConnectionProfile profile)
+    {
+        if (ex is not SqliteException sqlite)
+            return ex.Message;
+
+        return sqlite.SqliteErrorCode switch
+        {
+            26 when !string.IsNullOrWhiteSpace(profile.Password) =>
+                "Senha incorreta: o banco parece cifrado (SQLCipher) e a senha informada nao abriu o arquivo.",
+            26 =>
+                "O arquivo nao e um banco SQLite valido ou esta cifrado (SQLCipher). "
+                + "Se ele for cifrado, informe a senha.",
+            14 => "Arquivo do banco nao encontrado ou sem permissao de leitura. Confira o caminho informado.",
+            11 => "O arquivo parece corrompido ou nao esta no formato SQLite.",
+            _ => ex.Message
+        };
+    }
+
+    protected override MetadataQueries Metadata => new(
+        Tables: """
+            SELECT 'main' AS schema_name, name AS table_name, type AS object_type
+            FROM sqlite_master
+            WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'
+            ORDER BY name
+            """,
+        Columns: """
+            SELECT 'main' AS schema_name, m.name AS table_name, p.name AS column_name,
+                   p.type AS data_type,
+                   CASE WHEN p.[notnull] = 0 THEN 'YES' ELSE 'NO' END AS is_nullable
+            FROM sqlite_master m
+            JOIN pragma_table_info(m.name) p
+            WHERE m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite_%'
+            ORDER BY m.name, p.cid
+            """,
+        PrimaryKeys: """
+            SELECT 'main' AS schema_name, m.name AS table_name, p.name AS column_name
+            FROM sqlite_master m
+            JOIN pragma_table_info(m.name) p
+            WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND p.pk > 0
+            ORDER BY m.name, p.pk
+            """,
+        ForeignKeys: """
+            SELECT 'main' AS schema_name, m.name AS table_name, fk.[from] AS column_name,
+                   'main' AS ref_schema, fk.[table] AS ref_table, fk.[to] AS ref_column,
+                   ('fk_' || m.name || '_' || fk.[id]) AS constraint_name
+            FROM sqlite_master m
+            JOIN pragma_foreign_key_list(m.name) fk
+            WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'
+            ORDER BY m.name, fk.[id]
+            """,
+        RowCounts: null);
 }

@@ -50,6 +50,7 @@ public sealed class AppDatabase
             UpgradeQuestionsTable(context);
             UpgradeConnectionsTable(context);
             UpgradeAiProvidersTable(context);
+            DropObsoleteIndexes(context);
         }
 
         AppPaths.Log("Banco local inicializado em " + AppPaths.DatabaseFile);
@@ -87,6 +88,14 @@ public sealed class AppDatabase
             ("LastTestOk", "ALTER TABLE AiProviders ADD COLUMN LastTestOk INTEGER NULL"),
             ("LastTestMessage", "ALTER TABLE AiProviders ADD COLUMN LastTestMessage TEXT NOT NULL DEFAULT ''")
         });
+
+    /// <summary>
+    /// O indice unico em Kind existia quando so havia os tres provedores embutidos.
+    /// Com os provedores personalizados varios registros passam a ter o mesmo Kind,
+    /// por isso o indice e removido de cofres que ainda o possuem.
+    /// </summary>
+    private static void DropObsoleteIndexes(AppDbContext context)
+        => context.Database.ExecuteSqlRaw("DROP INDEX IF EXISTS IX_AiProviders_Kind;");
 
     /// <summary>Adiciona as colunas que ainda nao existem na tabela informada.</summary>
     private static void AddMissingColumns(AppDbContext context, string table, (string Name, string Ddl)[] columns)

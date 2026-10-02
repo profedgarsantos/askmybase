@@ -33,13 +33,45 @@ public sealed class MongoDbConnectorService : IDatabaseConnector
         return $"{scheme}://{credentials}{host}{query}";
     }
 
-    private static IMongoDatabase CreateDatabase(ConnectionProfile profile)
+    /// <summary>Bancos internos do MongoDB que nao interessam a leitura da estrutura.</summary>
+    private static readonly string[] SystemDatabases = { "admin", "local", "config" };
+
+    private static IMongoClient CreateClient(ConnectionProfile profile)
     {
         var settings = MongoClientSettings.FromConnectionString(BuildConnectionString(profile));
         settings.ConnectTimeout = TimeSpan.FromSeconds(20);
         settings.ServerSelectionTimeout = TimeSpan.FromSeconds(20);
 
-        return new MongoClient(settings).GetDatabase(profile.PrimaryDatabase);
+        return new MongoClient(settings);
+    }
+
+    private static IMongoDatabase CreateDatabase(ConnectionProfile profile)
+        => CreateClient(profile).GetDatabase(profile.PrimaryDatabase);
+
+    /// <summary>
+    /// Bancos que serao lidos: os informados na conexao ou, quando nenhum foi
+    /// informado, todos os bancos do servidor (sem os internos). Assim a leitura
+    /// funciona mesmo que o campo "Banco de dados" fique em branco.
+    /// </summary>
+    private static async Task<List<string>> ResolveDatabasesAsync(IMongoClient client, ConnectionProfile profile,
+        CancellationToken cancellationToken)
+    {
+        var requested = profile.Databases
+            .Where(d => !string.IsNullOrWhiteSpace(d))
+            .Select(d => d.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (requested.Count > 0)
+            return requested;
+
+        using var cursor = await client.ListDatabaseNamesAsync(cancellationToken);
+        var all = await cursor.ToListAsync(cancellationToken);
+
+        return all
+            .Where(name => !SystemDatabases.Contains(name, StringComparer.OrdinalIgnoreCase))
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public async Task<TestResult> TestAsync(ConnectionProfile profile, CancellationToken cancellationToken = default)
@@ -47,13 +79,29 @@ public sealed class MongoDbConnectorService : IDatabaseConnector
         var watch = Stopwatch.StartNew();
         try
         {
-            var database = CreateDatabase(profile);
-            using var cursor = await database.ListCollectionNamesAsync(cancellationToken: cancellationToken);
-            var names = await cursor.ToListAsync(cancellationToken);
+            var client = CreateClient(profile);
 
-            watch.Stop();
-            return TestResult.Success(ValueConvert.MillisecondsSince(watch),
-                $"Conexao estabelecida. {names.Count} colecao(oes) visiveis.");
+            if (string.IsNullOrWhiteSpace(profile.PrimaryDatabase))
+            {
+                // Sem banco informado: valida o servidor pela lista de bancos.
+                var databases = await ResolveDatabasesAsync(client, profile, cancellationToken);
+                if (databases.Count == 0)
+                    throw new InvalidOperationException("Nenhum banco de dados visivel neste servidor MongoDB.");
+
+                watch.Stop();
+                return TestResult.Success(ValueConvert.MillisecondsSince(watch),
+                    $"Conexao estabelecida. {databases.Count} banco(s) visiveis.");
+            }
+
+            using (var cursor = await client.GetDatabase(profile.PrimaryDatabase)
+                .ListCollectionNamesAsync(cancellationToken: cancellationToken))
+            {
+                var names = await cursor.ToListAsync(cancellationToken);
+
+                watch.Stop();
+                return TestResult.Success(ValueConvert.MillisecondsSince(watch),
+                    $"Conexao estabelecida. {names.Count} colecao(oes) visiveis.");
+            }
         }
         catch (Exception ex)
         {
@@ -78,63 +126,76 @@ public sealed class MongoDbConnectorService : IDatabaseConnector
     public async Task<DatabaseSchema> ReadSchemaAsync(ConnectionProfile profile,
         CancellationToken cancellationToken = default)
     {
-        var database = CreateDatabase(profile);
-        var schema = new DatabaseSchema { Database = profile.PrimaryDatabase, Kind = Kind };
+        var client = CreateClient(profile);
+        var databases = await ResolveDatabasesAsync(client, profile, cancellationToken);
 
-        using var cursor = await database.ListCollectionNamesAsync(cancellationToken: cancellationToken);
-        var names = await cursor.ToListAsync(cancellationToken);
-
-        foreach (var name in names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+        var schema = new DatabaseSchema
         {
-            var table = new SchemaTableInfo { Name = name, SchemaName = profile.PrimaryDatabase, ObjectType = "colecao" };
-            var fields = new Dictionary<string, SchemaColumnInfo>(StringComparer.OrdinalIgnoreCase);
+            Database = databases.Count == 0 ? profile.PrimaryDatabase : string.Join(", ", databases),
+            Kind = Kind
+        };
 
-            try
+        foreach (var databaseName in databases)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var database = client.GetDatabase(databaseName);
+
+            using var cursor = await database.ListCollectionNamesAsync(cancellationToken: cancellationToken);
+            var names = await cursor.ToListAsync(cancellationToken);
+
+            foreach (var name in names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
             {
-                var documents = await database.GetCollection<BsonDocument>(name)
-                    .Find(FilterDefinition<BsonDocument>.Empty)
-                    .Limit(SchemaSampleSize)
-                    .ToListAsync(cancellationToken);
+                var table = new SchemaTableInfo { Name = name, SchemaName = databaseName, ObjectType = "colecao" };
+                var fields = new Dictionary<string, SchemaColumnInfo>(StringComparer.OrdinalIgnoreCase);
 
-                foreach (var document in documents)
+                try
                 {
-                    foreach (var element in document.Elements)
+                    var documents = await database.GetCollection<BsonDocument>(name)
+                        .Find(FilterDefinition<BsonDocument>.Empty)
+                        .Limit(SchemaSampleSize)
+                        .ToListAsync(cancellationToken);
+
+                    foreach (var document in documents)
                     {
-                        if (fields.TryGetValue(element.Name, out var existing))
+                        foreach (var element in document.Elements)
                         {
-                            existing.IsNullable = true;
-                            continue;
+                            if (fields.TryGetValue(element.Name, out var existing))
+                            {
+                                existing.IsNullable = true;
+                                continue;
+                            }
+
+                            fields[element.Name] = new SchemaColumnInfo
+                            {
+                                Name = element.Name,
+                                DataType = DescribeBsonType(element.Value),
+                                IsNullable = !element.Name.Equals("_id", StringComparison.OrdinalIgnoreCase)
+                            };
                         }
-
-                        fields[element.Name] = new SchemaColumnInfo
-                        {
-                            Name = element.Name,
-                            DataType = DescribeBsonType(element.Value),
-                            IsNullable = !element.Name.Equals("_id", StringComparison.OrdinalIgnoreCase)
-                        };
                     }
-                }
 
-                if (fields.TryGetValue("_id", out var id))
+                    if (fields.TryGetValue("_id", out var id))
+                    {
+                        id.IsPrimaryKey = true;
+                        id.IsNullable = false;
+                    }
+
+                    table.RowCount = await database.GetCollection<BsonDocument>(name)
+                        .EstimatedDocumentCountAsync(cancellationToken: cancellationToken);
+                }
+                catch (Exception ex)
                 {
-                    id.IsPrimaryKey = true;
-                    id.IsNullable = false;
+                    fields["_erro"] = new SchemaColumnInfo { Name = "_erro", DataType = "n/d - " + ex.Message };
                 }
 
-                table.RowCount = await database.GetCollection<BsonDocument>(name)
-                    .EstimatedDocumentCountAsync(cancellationToken: cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                fields["_erro"] = new SchemaColumnInfo { Name = "_erro", DataType = "n/d - " + ex.Message };
-            }
+                table.Columns = fields.Values
+                    .OrderByDescending(c => c.IsPrimaryKey)
+                    .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
 
-            table.Columns = fields.Values
-                .OrderByDescending(c => c.IsPrimaryKey)
-                .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            schema.Tables.Add(table);
+                schema.Tables.Add(table);
+            }
         }
 
         return schema;
@@ -177,7 +238,13 @@ public sealed class MongoDbConnectorService : IDatabaseConnector
     {
         try
         {
-            var database = CreateDatabase(profile);
+            // A colecao pode vir de qualquer banco listado na conexao: o nome do
+            // banco fica no SchemaName da tabela lida em ReadSchemaAsync.
+            var databaseName = string.IsNullOrWhiteSpace(table.SchemaName)
+                ? profile.PrimaryDatabase
+                : table.SchemaName;
+
+            var database = CreateClient(profile).GetDatabase(databaseName);
             var documents = await database.GetCollection<BsonDocument>(table.Name)
                 .Find(FilterDefinition<BsonDocument>.Empty)
                 .Limit(Math.Max(1, maxRows) + 1)

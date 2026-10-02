@@ -28,6 +28,7 @@ partial class ConnectionEditForm
         this.cboLibrary = new Krypton.Toolkit.KryptonComboBox();
         this.lblHost = new Krypton.Toolkit.KryptonLabel();
         this.txtHost = new Krypton.Toolkit.KryptonTextBox();
+        this.btnBrowseSqlite = new Krypton.Toolkit.KryptonButton();
         this.lblUser = new Krypton.Toolkit.KryptonLabel();
         this.txtUser = new Krypton.Toolkit.KryptonTextBox();
         this.lblPassword = new Krypton.Toolkit.KryptonLabel();
@@ -38,10 +39,7 @@ partial class ConnectionEditForm
         this.lblDatabases = new Krypton.Toolkit.KryptonLabel();
         this.cboDatabases = new Krypton.Toolkit.KryptonComboBox();
         this.lblDatabasesHint = new Krypton.Toolkit.KryptonLabel();
-        this.lblSourceFolder = new Krypton.Toolkit.KryptonLabel();
-        this.txtSourceFolder = new Krypton.Toolkit.KryptonTextBox();
-        this.btnBrowseSourceFolder = new Krypton.Toolkit.KryptonButton();
-        this.lblSourceHint = new Krypton.Toolkit.KryptonLabel();
+        this.chkShowAllDatabases = new Krypton.Toolkit.KryptonCheckBox();
         this.lblComment = new Krypton.Toolkit.KryptonLabel();
         this.txtComment = new Krypton.Toolkit.KryptonTextBox();
         this.chkActive = new Krypton.Toolkit.KryptonCheckBox();
@@ -162,6 +160,7 @@ partial class ConnectionEditForm
         this.tabConfiguracoes.Controls.Add(this.cboLibrary);
         this.tabConfiguracoes.Controls.Add(this.lblHost);
         this.tabConfiguracoes.Controls.Add(this.txtHost);
+        this.tabConfiguracoes.Controls.Add(this.btnBrowseSqlite);
         this.tabConfiguracoes.Controls.Add(this.lblUser);
         this.tabConfiguracoes.Controls.Add(this.txtUser);
         this.tabConfiguracoes.Controls.Add(this.lblPassword);
@@ -172,10 +171,7 @@ partial class ConnectionEditForm
         this.tabConfiguracoes.Controls.Add(this.lblDatabases);
         this.tabConfiguracoes.Controls.Add(this.cboDatabases);
         this.tabConfiguracoes.Controls.Add(this.lblDatabasesHint);
-        this.tabConfiguracoes.Controls.Add(this.lblSourceFolder);
-        this.tabConfiguracoes.Controls.Add(this.txtSourceFolder);
-        this.tabConfiguracoes.Controls.Add(this.btnBrowseSourceFolder);
-        this.tabConfiguracoes.Controls.Add(this.lblSourceHint);
+        this.tabConfiguracoes.Controls.Add(this.chkShowAllDatabases);
         this.tabConfiguracoes.Controls.Add(this.lblComment);
         this.tabConfiguracoes.Controls.Add(this.txtComment);
         this.tabConfiguracoes.Controls.Add(this.chkActive);
@@ -257,6 +253,17 @@ partial class ConnectionEditForm
         this.txtHost.Name = "txtHost";
         this.txtHost.Size = new System.Drawing.Size(300, 23);
         this.txtHost.TabIndex = 7;
+        // 
+        // btnBrowseSqlite
+        // 
+        this.btnBrowseSqlite.ButtonStyle = Krypton.Toolkit.ButtonStyle.Standalone;
+        this.btnBrowseSqlite.Location = new System.Drawing.Point(478, 106);
+        this.btnBrowseSqlite.Name = "btnBrowseSqlite";
+        this.btnBrowseSqlite.Size = new System.Drawing.Size(130, 26);
+        this.btnBrowseSqlite.TabIndex = 8;
+        this.btnBrowseSqlite.Values.Text = "...";
+        this.btnBrowseSqlite.Visible = false;
+        this.btnBrowseSqlite.Click += new System.EventHandler(this.OnBrowseSqlite);
         // 
         // lblUser
         // 
@@ -349,42 +356,13 @@ partial class ConnectionEditForm
         this.lblDatabasesHint.TabIndex = 17;
         this.lblDatabasesHint.Values.Text = "Abra a lista para ver os bancos do servidor. Separe vários por ponto e vírgula: erp; erp_fiscal.";
         // 
-        // lblSourceFolder
+        // chkShowAllDatabases
         // 
-        this.lblSourceFolder.AutoSize = false;
-        this.lblSourceFolder.Location = new System.Drawing.Point(12, 322);
-        this.lblSourceFolder.Name = "lblSourceFolder";
-        this.lblSourceFolder.Size = new System.Drawing.Size(150, 20);
-        this.lblSourceFolder.StateCommon.ShortText.Color1 = System.Drawing.Color.FromArgb(((int)(((byte)(96)))), ((int)(((byte)(96)))), ((int)(((byte)(96)))));
-        this.lblSourceFolder.TabIndex = 18;
-        this.lblSourceFolder.Values.Text = "Pasta do código-fonte";
-        // 
-        // txtSourceFolder
-        // 
-        this.txtSourceFolder.Location = new System.Drawing.Point(170, 320);
-        this.txtSourceFolder.Name = "txtSourceFolder";
-        this.txtSourceFolder.Size = new System.Drawing.Size(320, 23);
-        this.txtSourceFolder.TabIndex = 19;
-        // 
-        // btnBrowseSourceFolder
-        // 
-        this.btnBrowseSourceFolder.ButtonStyle = Krypton.Toolkit.ButtonStyle.Standalone;
-        this.btnBrowseSourceFolder.Location = new System.Drawing.Point(498, 319);
-        this.btnBrowseSourceFolder.Name = "btnBrowseSourceFolder";
-        this.btnBrowseSourceFolder.Size = new System.Drawing.Size(110, 26);
-        this.btnBrowseSourceFolder.TabIndex = 20;
-        this.btnBrowseSourceFolder.Values.Text = "...";
-        this.btnBrowseSourceFolder.Click += new System.EventHandler(this.OnBrowseSourceFolder);
-        // 
-        // lblSourceHint
-        // 
-        this.lblSourceHint.AutoSize = false;
-        this.lblSourceHint.Location = new System.Drawing.Point(170, 350);
-        this.lblSourceHint.Name = "lblSourceHint";
-        this.lblSourceHint.Size = new System.Drawing.Size(440, 20);
-        this.lblSourceHint.StateCommon.ShortText.Color1 = System.Drawing.Color.FromArgb(((int)(((byte)(96)))), ((int)(((byte)(96)))), ((int)(((byte)(96)))));
-        this.lblSourceHint.TabIndex = 21;
-        this.lblSourceHint.Values.Text = "A IA usa esta pasta para criar regras de negócio a partir do código.";
+        this.chkShowAllDatabases.Location = new System.Drawing.Point(170, 284);
+        this.chkShowAllDatabases.Name = "chkShowAllDatabases";
+        this.chkShowAllDatabases.Size = new System.Drawing.Size(360, 24);
+        this.chkShowAllDatabases.TabIndex = 18;
+        this.chkShowAllDatabases.Values.Text = "Exibir todos os bancos (inclui os de sistema)";
         // 
         // lblComment
         // 
@@ -895,6 +873,7 @@ partial class ConnectionEditForm
     private Krypton.Toolkit.KryptonComboBox cboLibrary;
     private Krypton.Toolkit.KryptonLabel lblHost;
     private Krypton.Toolkit.KryptonTextBox txtHost;
+    private Krypton.Toolkit.KryptonButton btnBrowseSqlite;
     private Krypton.Toolkit.KryptonLabel lblUser;
     private Krypton.Toolkit.KryptonTextBox txtUser;
     private Krypton.Toolkit.KryptonLabel lblPassword;
@@ -905,10 +884,7 @@ partial class ConnectionEditForm
     private Krypton.Toolkit.KryptonLabel lblDatabases;
     private Krypton.Toolkit.KryptonComboBox cboDatabases;
     private Krypton.Toolkit.KryptonLabel lblDatabasesHint;
-    private Krypton.Toolkit.KryptonLabel lblSourceFolder;
-    private Krypton.Toolkit.KryptonTextBox txtSourceFolder;
-    private Krypton.Toolkit.KryptonButton btnBrowseSourceFolder;
-    private Krypton.Toolkit.KryptonLabel lblSourceHint;
+    private Krypton.Toolkit.KryptonCheckBox chkShowAllDatabases;
     private Krypton.Toolkit.KryptonLabel lblComment;
     private Krypton.Toolkit.KryptonTextBox txtComment;
     private Krypton.Toolkit.KryptonCheckBox chkActive;

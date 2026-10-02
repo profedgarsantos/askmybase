@@ -49,6 +49,20 @@ partial class AdminForm
         lblSecurityStatus = new Krypton.Toolkit.KryptonLabel();
         tabAbout = new TabPage();
         txtAbout = new Krypton.Toolkit.KryptonTextBox();
+        tabCompany = new TabPage();
+        grpCompany = new Krypton.Toolkit.KryptonGroupBox();
+        lblCompanyCaption = new Krypton.Toolkit.KryptonLabel();
+        txtCompanyName = new Krypton.Toolkit.KryptonTextBox();
+        lblCompanyNote = new Krypton.Toolkit.KryptonLabel();
+        lblLogoCaption = new Krypton.Toolkit.KryptonLabel();
+        picLogo = new PictureBox();
+        lblLogoNote = new Krypton.Toolkit.KryptonLabel();
+        pnlCompanyToolbar = new Krypton.Toolkit.KryptonPanel();
+        btnPickLogo = new Krypton.Toolkit.KryptonButton();
+        btnClearLogo = new Krypton.Toolkit.KryptonButton();
+        btnSaveCompany = new Krypton.Toolkit.KryptonButton();
+        pnlCompanyStatus = new Krypton.Toolkit.KryptonPanel();
+        lblCompanyStatus = new Krypton.Toolkit.KryptonLabel();
         tabMain.SuspendLayout();
         tabDatabase.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)grpStorage).BeginInit();
@@ -80,6 +94,15 @@ partial class AdminForm
         ((System.ComponentModel.ISupportInitialize)pnlSecurityStatus).BeginInit();
         pnlSecurityStatus.SuspendLayout();
         tabAbout.SuspendLayout();
+        tabCompany.SuspendLayout();
+        ((System.ComponentModel.ISupportInitialize)grpCompany).BeginInit();
+        ((System.ComponentModel.ISupportInitialize)grpCompany.Panel).BeginInit();
+        grpCompany.Panel.SuspendLayout();
+        ((System.ComponentModel.ISupportInitialize)pnlCompanyToolbar).BeginInit();
+        pnlCompanyToolbar.SuspendLayout();
+        ((System.ComponentModel.ISupportInitialize)pnlCompanyStatus).BeginInit();
+        pnlCompanyStatus.SuspendLayout();
+        ((System.ComponentModel.ISupportInitialize)picLogo).BeginInit();
         SuspendLayout();
         // 
         // tabMain
@@ -87,6 +110,7 @@ partial class AdminForm
         tabMain.Controls.Add(tabDatabase);
         tabMain.Controls.Add(tabAppearance);
         tabMain.Controls.Add(tabSecurity);
+        tabMain.Controls.Add(tabCompany);
         tabMain.Controls.Add(tabAbout);
         tabMain.Dock = DockStyle.Fill;
         tabMain.Location = new Point(0, 85);
@@ -503,6 +527,173 @@ partial class AdminForm
         txtAbout.Size = new Size(1025, 687);
         txtAbout.TabIndex = 0;
         // 
+        // tabCompany
+        // 
+        tabCompany.Controls.Add(grpCompany);
+        tabCompany.Controls.Add(pnlCompanyToolbar);
+        tabCompany.Controls.Add(pnlCompanyStatus);
+        tabCompany.Location = new Point(4, 29);
+        tabCompany.Margin = new Padding(3, 4, 3, 4);
+        tabCompany.Name = "tabCompany";
+        tabCompany.Padding = new Padding(9, 11, 9, 11);
+        tabCompany.Size = new Size(1043, 709);
+        tabCompany.TabIndex = 3;
+        tabCompany.Text = "Empresa";
+        tabCompany.UseVisualStyleBackColor = true;
+        // 
+        // grpCompany
+        // 
+        grpCompany.Dock = DockStyle.Fill;
+        grpCompany.Location = new Point(9, 67);
+        grpCompany.Margin = new Padding(3, 4, 3, 4);
+        // 
+        // 
+        // 
+        grpCompany.Panel.Controls.Add(lblCompanyCaption);
+        grpCompany.Panel.Controls.Add(txtCompanyName);
+        grpCompany.Panel.Controls.Add(lblCompanyNote);
+        grpCompany.Panel.Controls.Add(lblLogoCaption);
+        grpCompany.Panel.Controls.Add(picLogo);
+        grpCompany.Panel.Controls.Add(lblLogoNote);
+        grpCompany.Size = new Size(1025, 594);
+        grpCompany.TabIndex = 2;
+        grpCompany.Values.Heading = "Identificação";
+        // 
+        // lblCompanyCaption
+        // 
+        lblCompanyCaption.Location = new Point(18, 27);
+        lblCompanyCaption.Margin = new Padding(3, 4, 3, 4);
+        lblCompanyCaption.Name = "lblCompanyCaption";
+        lblCompanyCaption.Size = new Size(200, 24);
+        lblCompanyCaption.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
+        lblCompanyCaption.StateCommon.ShortText.TextV = Krypton.Toolkit.PaletteRelativeAlign.Center;
+        lblCompanyCaption.TabIndex = 0;
+        lblCompanyCaption.TabStop = false;
+        lblCompanyCaption.Values.Text = "Nome ou nome da empresa";
+        // 
+        // txtCompanyName
+        // 
+        txtCompanyName.Location = new Point(18, 64);
+        txtCompanyName.Margin = new Padding(3, 4, 3, 4);
+        txtCompanyName.Name = "txtCompanyName";
+        txtCompanyName.Size = new Size(480, 26);
+        txtCompanyName.TabIndex = 1;
+        // 
+        // lblCompanyNote
+        // 
+        lblCompanyNote.Location = new Point(18, 104);
+        lblCompanyNote.Margin = new Padding(3, 4, 3, 4);
+        lblCompanyNote.Name = "lblCompanyNote";
+        lblCompanyNote.Size = new Size(960, 24);
+        lblCompanyNote.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
+        lblCompanyNote.TabIndex = 2;
+        lblCompanyNote.TabStop = false;
+        lblCompanyNote.Values.Text = "Este nome aparece no cabeçalho dos relatórios em PDF.";
+        // 
+        // lblLogoCaption
+        // 
+        lblLogoCaption.Location = new Point(18, 150);
+        lblLogoCaption.Margin = new Padding(3, 4, 3, 4);
+        lblLogoCaption.Name = "lblLogoCaption";
+        lblLogoCaption.Size = new Size(200, 24);
+        lblLogoCaption.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
+        lblLogoCaption.StateCommon.ShortText.TextV = Krypton.Toolkit.PaletteRelativeAlign.Center;
+        lblLogoCaption.TabIndex = 3;
+        lblLogoCaption.TabStop = false;
+        lblLogoCaption.Values.Text = "Logo";
+        // 
+        // picLogo
+        // 
+        picLogo.BorderStyle = BorderStyle.FixedSingle;
+        picLogo.Location = new Point(18, 182);
+        picLogo.Margin = new Padding(3, 4, 3, 4);
+        picLogo.Name = "picLogo";
+        picLogo.Size = new Size(240, 130);
+        picLogo.SizeMode = PictureBoxSizeMode.Zoom;
+        picLogo.TabIndex = 4;
+        picLogo.TabStop = false;
+        // 
+        // lblLogoNote
+        // 
+        lblLogoNote.Location = new Point(276, 182);
+        lblLogoNote.Margin = new Padding(3, 4, 3, 4);
+        lblLogoNote.Name = "lblLogoNote";
+        lblLogoNote.Size = new Size(702, 80);
+        lblLogoNote.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
+        lblLogoNote.TabIndex = 5;
+        lblLogoNote.TabStop = false;
+        lblLogoNote.Values.Text = "Escolha uma imagem (PNG, JPG ou BMP). O arquivo é copiado para a pasta de dados\r\ndo aplicativo. Se nenhum logo for definido, o relatório imprime apenas o nome.";
+        // 
+        // pnlCompanyToolbar
+        // 
+        pnlCompanyToolbar.Controls.Add(btnPickLogo);
+        pnlCompanyToolbar.Controls.Add(btnClearLogo);
+        pnlCompanyToolbar.Controls.Add(btnSaveCompany);
+        pnlCompanyToolbar.Dock = DockStyle.Top;
+        pnlCompanyToolbar.Location = new Point(9, 11);
+        pnlCompanyToolbar.Margin = new Padding(3, 4, 3, 4);
+        pnlCompanyToolbar.Name = "pnlCompanyToolbar";
+        pnlCompanyToolbar.Size = new Size(1025, 56);
+        pnlCompanyToolbar.TabIndex = 0;
+        // 
+        // btnPickLogo
+        // 
+        btnPickLogo.Location = new Point(0, 8);
+        btnPickLogo.Margin = new Padding(3, 4, 3, 4);
+        btnPickLogo.Name = "btnPickLogo";
+        btnPickLogo.Size = new Size(187, 37);
+        btnPickLogo.TabIndex = 0;
+        btnPickLogo.Values.DropDownArrowColor = Color.Empty;
+        btnPickLogo.Values.Text = "Escolher logo...";
+        btnPickLogo.Click += OnPickLogo;
+        // 
+        // btnClearLogo
+        // 
+        btnClearLogo.Location = new Point(194, 8);
+        btnClearLogo.Margin = new Padding(3, 4, 3, 4);
+        btnClearLogo.Name = "btnClearLogo";
+        btnClearLogo.Size = new Size(167, 37);
+        btnClearLogo.TabIndex = 1;
+        btnClearLogo.Values.DropDownArrowColor = Color.Empty;
+        btnClearLogo.Values.Text = "Remover logo";
+        btnClearLogo.Click += OnClearLogo;
+        // 
+        // btnSaveCompany
+        // 
+        btnSaveCompany.Location = new Point(368, 8);
+        btnSaveCompany.Margin = new Padding(3, 4, 3, 4);
+        btnSaveCompany.Name = "btnSaveCompany";
+        btnSaveCompany.Size = new Size(137, 37);
+        btnSaveCompany.TabIndex = 2;
+        btnSaveCompany.Values.DropDownArrowColor = Color.Empty;
+        btnSaveCompany.Values.Text = "Salvar";
+        btnSaveCompany.Click += OnSaveCompany;
+        // 
+        // pnlCompanyStatus
+        // 
+        pnlCompanyStatus.Controls.Add(lblCompanyStatus);
+        pnlCompanyStatus.Dock = DockStyle.Bottom;
+        pnlCompanyStatus.Location = new Point(9, 661);
+        pnlCompanyStatus.Margin = new Padding(3, 4, 3, 4);
+        pnlCompanyStatus.Name = "pnlCompanyStatus";
+        pnlCompanyStatus.Size = new Size(1025, 37);
+        pnlCompanyStatus.TabIndex = 3;
+        // 
+        // lblCompanyStatus
+        // 
+        lblCompanyStatus.AutoSize = false;
+        lblCompanyStatus.Dock = DockStyle.Fill;
+        lblCompanyStatus.Location = new Point(0, 0);
+        lblCompanyStatus.Margin = new Padding(3, 4, 3, 4);
+        lblCompanyStatus.Name = "lblCompanyStatus";
+        lblCompanyStatus.Size = new Size(1025, 37);
+        lblCompanyStatus.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
+        lblCompanyStatus.StateCommon.ShortText.TextH = Krypton.Toolkit.PaletteRelativeAlign.Near;
+        lblCompanyStatus.StateCommon.ShortText.TextV = Krypton.Toolkit.PaletteRelativeAlign.Center;
+        lblCompanyStatus.TabIndex = 0;
+        lblCompanyStatus.TabStop = false;
+        lblCompanyStatus.Values.Text = "Pronto.";
+        // 
         // AdminForm
         // 
         AutoScaleDimensions = new SizeF(8F, 20F);
@@ -550,6 +741,16 @@ partial class AdminForm
         pnlSecurityStatus.ResumeLayout(false);
         tabAbout.ResumeLayout(false);
         tabAbout.PerformLayout();
+        tabCompany.ResumeLayout(false);
+        ((System.ComponentModel.ISupportInitialize)grpCompany.Panel).EndInit();
+        grpCompany.Panel.ResumeLayout(false);
+        grpCompany.Panel.PerformLayout();
+        ((System.ComponentModel.ISupportInitialize)grpCompany).EndInit();
+        ((System.ComponentModel.ISupportInitialize)pnlCompanyToolbar).EndInit();
+        pnlCompanyToolbar.ResumeLayout(false);
+        ((System.ComponentModel.ISupportInitialize)pnlCompanyStatus).EndInit();
+        pnlCompanyStatus.ResumeLayout(false);
+        ((System.ComponentModel.ISupportInitialize)picLogo).EndInit();
         ResumeLayout(false);
     }
 
@@ -590,4 +791,18 @@ partial class AdminForm
     private Krypton.Toolkit.KryptonButton btnChangePassword;
     private Krypton.Toolkit.KryptonPanel pnlSecurityStatus;
     private Krypton.Toolkit.KryptonLabel lblSecurityStatus;
+    private System.Windows.Forms.TabPage tabCompany;
+    private Krypton.Toolkit.KryptonGroupBox grpCompany;
+    private Krypton.Toolkit.KryptonLabel lblCompanyCaption;
+    private Krypton.Toolkit.KryptonTextBox txtCompanyName;
+    private Krypton.Toolkit.KryptonLabel lblCompanyNote;
+    private Krypton.Toolkit.KryptonLabel lblLogoCaption;
+    private System.Windows.Forms.PictureBox picLogo;
+    private Krypton.Toolkit.KryptonLabel lblLogoNote;
+    private Krypton.Toolkit.KryptonPanel pnlCompanyToolbar;
+    private Krypton.Toolkit.KryptonButton btnPickLogo;
+    private Krypton.Toolkit.KryptonButton btnClearLogo;
+    private Krypton.Toolkit.KryptonButton btnSaveCompany;
+    private Krypton.Toolkit.KryptonPanel pnlCompanyStatus;
+    private Krypton.Toolkit.KryptonLabel lblCompanyStatus;
 }

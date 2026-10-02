@@ -10,7 +10,7 @@ namespace AskMyBase.Ui.Forms;
 /// Reúne, em abas, os dados de rede, túnel SSH, opções avançadas, SSL e estatísticas.
 /// Quando <c>profile</c> é informado, o próprio objeto é editado (não há clonagem).
 /// </summary>
-public partial class ConnectionEditForm : KryptonForm
+public partial class ConnectionEditForm : AppForm
 {
     /// <summary>Texto de ajuda exibido quando a lista de bancos ainda nao foi consultada.</summary>
     private const string DatabasesHint =
@@ -23,9 +23,16 @@ public partial class ConnectionEditForm : KryptonForm
     private string _databasesKey = string.Empty;
     private bool _loadingDatabases;
 
+    /// <summary>Campos ocultados pelo tipo escolhido (usado para reorganizar a tela).</summary>
+    private readonly HashSet<Control> _hiddenFields = new();
+
+    /// <summary>Altura original de cada campo da aba Configurações, para realinhar as linhas.</summary>
+    private readonly Dictionary<Control, int> _designY = new();
+
     public ConnectionEditForm(ConnectionProfile? profile)
     {
         InitializeComponent();
+        CaptureDesignPositions();
 
         Profile = profile ?? new ConnectionProfile();
 
@@ -34,6 +41,11 @@ public partial class ConnectionEditForm : KryptonForm
         _loading = false;
 
         LoadInto(Profile);
+
+        // Conexao nova: sugere os valores padrao do driver escolhido (host, porta,
+        // usuario e banco inicial), como fazem as ferramentas de referencia.
+        if (Profile.Id == 0)
+            ApplyKindDefaults(Profile.Kind);
 
         Text = Profile.Id == 0 ? "Nova conexão" : $"Editar conexão — {Profile.Name}";
     }
@@ -66,13 +78,14 @@ public partial class ConnectionEditForm : KryptonForm
         txtName.Text = profile.Name;
         cboNetwork.SelectedIndex = (int)profile.Kind;
         cboLibrary.SelectedIndex = (int)profile.Kind;
+        UpdateKindFields();
         txtHost.Text = profile.Host;
         txtUser.Text = profile.Username;
         txtPassword.Text = profile.Password;
         txtPassword.UseSystemPasswordChar = !chkShowPassword.Checked;
         numPort.Value = Math.Clamp(profile.EffectivePort, 0, 65535);
         cboDatabases.Text = profile.Databases.Count == 0 ? string.Empty : string.Join("; ", profile.Databases);
-        txtSourceFolder.Text = profile.SourceFolder;
+        chkShowAllDatabases.Checked = extra.GetBool("ShowAllDatabases");
         txtComment.Text = profile.Comment;
         chkActive.Checked = profile.IsActive;
 
@@ -121,23 +134,245 @@ public partial class ConnectionEditForm : KryptonForm
         cboLibrary.SelectedIndex = index;
         _syncingKinds = false;
 
-        if (numPort.Value == 0)
-            numPort.Value = DatabaseKindInfo.DefaultPort((DatabaseKind)index);
+        ApplyKindDefaults((DatabaseKind)index);
+        UpdateKindFields();
     }
+
+    /// <summary>
+    /// Preenche host, porta, usuario e banco inicial com os valores sugeridos pelo
+    /// driver. So substitui campos que ainda estao vazios ou com o padrao de outro
+    /// tipo, para nao apagar o que o usuario digitou.
+    /// </summary>
+    private void ApplyKindDefaults(DatabaseKind kind)
+    {
+        if (IsDefaultText(txtHost.Text, DatabaseKindInfo.DefaultHost))
+            txtHost.Text = DatabaseKindInfo.DefaultHost(kind);
+
+        if (IsDefaultText(txtUser.Text, DatabaseKindInfo.DefaultUsername))
+            txtUser.Text = DatabaseKindInfo.DefaultUsername(kind);
+
+        if (IsDefaultText(cboDatabases.Text, DatabaseKindInfo.DefaultDatabase))
+            cboDatabases.Text = DatabaseKindInfo.DefaultDatabase(kind);
+
+        if (IsDefaultPort((int)numPort.Value))
+            numPort.Value = Math.Clamp(DatabaseKindInfo.DefaultPort(kind), 0, 65535);
+    }
+
+    /// <summary>Indica se o texto esta vazio ou reproduz o padrao de algum driver.</summary>
+    private static bool IsDefaultText(string text, Func<DatabaseKind, string> selector)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+
+        foreach (DatabaseKind kind in DatabaseKindInfo.All)
+        {
+            if (string.Equals(text.Trim(), selector(kind), StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Indica se a porta esta zerada ou corresponde ao padrao de algum driver.</summary>
+    private static bool IsDefaultPort(int port)
+    {
+        if (port == 0)
+            return true;
+
+        foreach (DatabaseKind kind in DatabaseKindInfo.All)
+        {
+            if (port == DatabaseKindInfo.DefaultPort(kind))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Adapta a tela ao tipo escolhido: cada banco pede credenciais diferentes, então
+    /// campos e abas sem sentido para o tipo ficam ocultos. Ex.: o SQLite é um arquivo
+    /// (sem porta, usuário ou túnel SSH) e o Firebase usa projectId/credenciais em vez
+    /// de host e senha.
+    /// </summary>
+    private void UpdateKindFields()
+    {
+        var kind = SelectedKind();
+        var isSqlite = kind == DatabaseKind.Sqlite;
+        var isFirebase = kind == DatabaseKind.Firebase;
+        var isMongo = kind == DatabaseKind.MongoDb;
+
+        // SQL "de rede" (MySQL, PostgreSQL e SQL Server). O SQLite é SQL, mas é arquivo.
+        var isRemoteSql = DatabaseKindInfo.IsSql(kind) && !isSqlite;
+        var isRemote = isRemoteSql || isMongo;
+
+        // --- Aba Configurações ---
+        Show(!isFirebase, lblHost, txtHost);
+        lblHost.Values.Text = isSqlite ? "Arquivo do banco (.db)" : "Servidor / IP";
+        Show(isSqlite, btnBrowseSqlite);
+
+        Show(isRemoteSql || isMongo, lblUser, txtUser);
+        Show(isRemoteSql || isMongo || isSqlite, lblPassword, txtPassword, chkShowPassword);
+        lblPassword.Values.Text = isSqlite ? "Senha (opcional)" : "Senha";
+
+        Show(isRemote, lblPort, numPort);
+        Show(isRemote, lblDatabases, cboDatabases, lblDatabasesHint);
+        Show(DatabaseKindInfo.HasSystemDatabases(kind), chkShowAllDatabases);
+        lblDatabases.Values.Text = isMongo ? "Banco de dados" : "Bancos de dados";
+
+        // --- Aba Avançado ---
+        Show(!isFirebase, lblConnectionString, txtConnectionString, lblConnectionStringHint);
+        Show(kind == DatabaseKind.SqlServer, lblInstanceName, txtInstanceName);
+        Show(isMongo, lblAuthSource, txtAuthSource, chkUseSrv);
+        Show(isFirebase, lblProjectId, txtProjectId);
+        Show(isFirebase, lblCredentialsPath, txtCredentialsPath, btnBrowseCredentials);
+        Show(isFirebase, lblDatabaseId, txtDatabaseId);
+
+        // --- Abas e organização ---
+        ApplyTabs(isRemote, isRemote);
+        ReflowConfigurationTab();
+        ReflowAdvancedTab();
+
+        lblAppSubtitle.Values.Text = SubtitleFor(kind);
+    }
+
+    /// <summary>Mostra ou oculta controles e guarda o estado para reorganizar a tela.</summary>
+    private void Show(bool visible, params Control[] controls)
+    {
+        foreach (var control in controls)
+        {
+            control.Visible = visible;
+
+            if (visible)
+                _hiddenFields.Remove(control);
+            else
+                _hiddenFields.Add(control);
+        }
+    }
+
+    /// <summary>Indica se o campo foi ocultado pelo tipo escolhido.</summary>
+    private bool IsHidden(Control control) => _hiddenFields.Contains(control);
+
+    /// <summary>Guarda a altura original de cada campo, para realinhar as linhas ao reordenar.</summary>
+    private void CaptureDesignPositions()
+    {
+        foreach (var tab in new[] { tabConfiguracoes, tabAvancado })
+        {
+            foreach (Control control in tab.Controls)
+                _designY[control] = control.Location.Y;
+        }
+    }
+
+    /// <summary>
+    /// Sobe as linhas ocultas da aba Configurações, evitando buracos quando o tipo de
+    /// conexão esconde credenciais que não usa.
+    /// </summary>
+    private void ReflowConfigurationTab()
+    {
+        var rows = new (Control[] Controls, Control? Hint)[]
+        {
+            (new Control[] { lblName, txtName }, null),
+            (new Control[] { lblNetwork, cboNetwork }, null),
+            (new Control[] { lblLibrary, cboLibrary }, null),
+            (new Control[] { lblHost, txtHost, btnBrowseSqlite }, null),
+            (new Control[] { lblUser, txtUser }, null),
+            (new Control[] { lblPassword, txtPassword, chkShowPassword }, null),
+            (new Control[] { lblPort, numPort }, null),
+            (new Control[] { lblDatabases, cboDatabases }, lblDatabasesHint),
+            (new Control[] { chkShowAllDatabases }, null),
+            (new Control[] { lblComment, txtComment }, null),
+            (new Control[] { chkActive }, null)
+        };
+
+        ReflowRows(rows, _designY[lblName]);
+    }
+
+    /// <summary>Mesma reorganização para os campos da aba Avançado.</summary>
+    private void ReflowAdvancedTab()
+    {
+        var rows = new (Control[] Controls, Control? Hint)[]
+        {
+            (new Control[] { lblConnectionString, txtConnectionString }, lblConnectionStringHint),
+            (new Control[] { lblInstanceName, txtInstanceName }, null),
+            (new Control[] { lblAuthSource, txtAuthSource }, null),
+            (new Control[] { chkUseSrv }, null),
+            (new Control[] { lblProjectId, txtProjectId }, null),
+            (new Control[] { lblCredentialsPath, txtCredentialsPath, btnBrowseCredentials }, null),
+            (new Control[] { lblDatabaseId, txtDatabaseId }, null)
+        };
+
+        ReflowRows(rows, _designY[lblConnectionString]);
+    }
+
+    /// <summary>Posiciona as linhas visíveis em sequência, mantendo os campos alinhados.</summary>
+    private void ReflowRows((Control[] Controls, Control? Hint)[] rows, int startY)
+    {
+        var y = startY;
+
+        foreach (var (controls, hint) in rows)
+        {
+            // O primeiro controle define se a linha aparece: botões e dicas podem estar
+            // ocultos acompanhando um campo que continua visível.
+            if (IsHidden(controls[0]))
+                continue;
+
+            var baseY = _designY[controls[0]];
+
+            foreach (var control in controls)
+                control.Location = new Point(control.Location.X, y + (_designY[control] - baseY));
+
+            var maxHeight = controls.Max(c => c.Height);
+            var next = y + (maxHeight > 30 ? maxHeight + 6 : 30);
+
+            if (hint is not null && !IsHidden(hint))
+            {
+                hint.Location = new Point(hint.Location.X, y + (_designY[hint] - baseY));
+                next = y + (_designY[hint] - baseY) + 30;
+            }
+
+            y = next;
+        }
+    }
+
+    /// <summary>Oculta abas sem uso e mantem as restantes na ordem original.</summary>
+    private void ApplyTabs(bool showSsh, bool showSsl)
+    {
+        var order = new List<TabPage> { tabConfiguracoes };
+        if (showSsh) order.Add(tabSsh);
+        order.Add(tabAvancado);
+        if (showSsl) order.Add(tabSsl);
+        order.Add(tabEstatisticas);
+
+        var selected = tabMain.SelectedTab;
+
+        tabMain.TabPages.Clear();
+        tabMain.TabPages.AddRange(order.ToArray());
+
+        tabMain.SelectedTab = order.Contains(selected!) ? selected : tabConfiguracoes;
+    }
+
+    /// <summary>Frase de ajuda da tela, conforme as credenciais pedidas pelo tipo.</summary>
+    private static string SubtitleFor(DatabaseKind kind) => kind switch
+    {
+        DatabaseKind.Sqlite => "Arquivo do banco SQLite (senha opcional para bases cifradas) e estatísticas.",
+        DatabaseKind.Firebase => "Credenciais do Firebase e estatísticas.",
+        DatabaseKind.MongoDb => "Dados de rede, autenticação, túnel SSH, SSL e estatísticas.",
+        _ => "Dados de rede, túnel SSH, opções avançadas, SSL e estatísticas."
+    };
 
     private void OnShowPasswordChanged(object? sender, EventArgs e)
         => txtPassword.UseSystemPasswordChar = !chkShowPassword.Checked;
 
-    private void OnBrowseSourceFolder(object? sender, EventArgs e)
+    /// <summary>Escolhe o arquivo do banco SQLite e usa o caminho como alvo da conexão.</summary>
+    private void OnBrowseSqlite(object? sender, EventArgs e)
     {
-        using var dialog = new FolderBrowserDialog
+        using var dialog = new OpenFileDialog
         {
-            Description = "Selecione a pasta do projeto (código-fonte) desta conexão",
-            ShowNewFolderButton = false
+            Title = "Selecione o arquivo do banco SQLite",
+            Filter = "SQLite (*.db;*.sqlite;*.sqlite3;*.db3)|*.db;*.sqlite;*.sqlite3;*.db3|Todos os arquivos (*.*)|*.*"
         };
 
         if (dialog.ShowDialog(this) == DialogResult.OK)
-            txtSourceFolder.Text = dialog.SelectedPath;
+            txtHost.Text = dialog.FileName;
     }
 
     private void OnBrowseSshKey(object? sender, EventArgs e)
@@ -177,12 +412,13 @@ public partial class ConnectionEditForm : KryptonForm
         ApplyToProfile(scope);
 
         var key = string.Join('|', scope.Kind, scope.Host, scope.EffectivePort, scope.Username,
-            scope.Password, scope.ConnectionString);
+            scope.Password, scope.ConnectionString, chkShowAllDatabases.Checked);
 
         if (key == _databasesKey)
             return;
 
         _loadingDatabases = true;
+        UiTheme.BeginWait(this, "Consultando os bancos do servidor...");
 
         try
         {
@@ -208,6 +444,7 @@ public partial class ConnectionEditForm : KryptonForm
         }
         finally
         {
+            UiTheme.EndWait();
             _loadingDatabases = false;
         }
     }
@@ -320,7 +557,8 @@ public partial class ConnectionEditForm : KryptonForm
             .Set("ProjectId", txtProjectId.Text)
             .Set("CredentialsPath", txtCredentialsPath.Text)
             .Set("DatabaseId", txtDatabaseId.Text)
-            .Set("SslMode", cboSslMode.SelectedIndex >= 0 ? cboSslMode.Text : string.Empty);
+            .Set("SslMode", cboSslMode.SelectedIndex >= 0 ? cboSslMode.Text : string.Empty)
+            .Set("ShowAllDatabases", chkShowAllDatabases.Checked.ToString());
 
         if (kind == DatabaseKind.SqlServer)
         {
@@ -342,7 +580,6 @@ public partial class ConnectionEditForm : KryptonForm
         profile.Username = txtUser.Text;
         profile.Password = txtPassword.Text;
         profile.ConnectionString = txtConnectionString.Text.Trim();
-        profile.SourceFolder = txtSourceFolder.Text.Trim();
         profile.Comment = txtComment.Text.Trim();
         profile.ExtraJson = extra.ToJson();
         profile.IsActive = chkActive.Checked;

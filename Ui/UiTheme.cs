@@ -42,6 +42,29 @@ internal static class UiTheme
             _manager.GlobalPaletteMode = mode;
     }
 
+    private static Icon? _appIcon;
+    private static bool _appIconLoaded;
+
+    /// <summary>Icone da aplicacao, aplicado a todas as janelas (ver AppForm).</summary>
+    public static Icon? AppIcon
+    {
+        get
+        {
+            if (_appIconLoaded)
+                return _appIcon;
+
+            _appIconLoaded = true;
+
+            using var stream = typeof(UiTheme).Assembly
+                .GetManifestResourceStream("AskMyBase.microed.ico");
+
+            if (stream is not null)
+                _appIcon = new Icon(stream);
+
+            return _appIcon;
+        }
+    }
+
     // ---------- Botoes ----------
 
     public static KryptonButton Button(string text, EventHandler? onClick = null, int width = 140)
@@ -265,6 +288,9 @@ internal static class UiTheme
     public static void FillBanner(KryptonPanel panel, string title, string subtitle,
         params (string Text, EventHandler? Handler)[] buttons)
     {
+        const int gap = 8;
+        var widths = buttons.Select(b => Math.Max(110, (b.Text?.Length ?? 0) * 8 + 30)).ToArray();
+
         var titleLabel = NewLabel(title, TitleFont, Accent);
         titleLabel.AutoSize = false;
         titleLabel.SetBounds(20, 10, 620, 26);
@@ -276,19 +302,41 @@ internal static class UiTheme
         panel.Controls.Add(titleLabel);
         panel.Controls.Add(subtitleLabel);
 
-        const int gap = 8;
-        var widths = buttons.Select(b => Math.Max(110, (b.Text?.Length ?? 0) * 8 + 30)).ToArray();
-        var total = widths.Sum() + gap * Math.Max(0, buttons.Length - 1);
-        var x = panel.Width - 20 - total;
+        var created = new KryptonButton[buttons.Length];
 
         for (var i = 0; i < buttons.Length; i++)
         {
             var button = BannerButton(buttons[i].Text, buttons[i].Handler, widths[i]);
-            button.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            button.Location = new Point(x, 18);
+            button.Location = new Point(0, 18);
             panel.Controls.Add(button);
-            x += widths[i] + gap;
+            created[i] = button;
         }
+
+        // Recalcula o posicionamento a cada redimensionamento. Os rotulos sao
+        // adicionados antes dos botoes e ficariam por cima deles; por isso os
+        // botoes voltam para a frente e o texto para antes da area dos botoes.
+        void Reflow()
+        {
+            var total = widths.Sum() + gap * Math.Max(0, buttons.Length - 1);
+            var x = panel.Width - 20 - total;
+            var available = buttons.Length > 0 ? x - 22 - 12 : panel.Width - 34;
+            var textWidth = Math.Max(200, available);
+
+            AppPaths.Log($"[banner] panel={panel.Width}x{panel.Height} start={x} total={total}");
+
+            for (var i = 0; i < created.Length; i++)
+            {
+                created[i].Location = new Point(x, 18);
+                created[i].BringToFront();
+                x += widths[i] + gap;
+            }
+
+            titleLabel.Width = Math.Min(620, textWidth);
+            subtitleLabel.Width = Math.Min(720, textWidth);
+        }
+
+        panel.SizeChanged += (_, _) => Reflow();
+        Reflow();
     }
 
     // ---------- Contêineres ----------
@@ -345,6 +393,45 @@ internal static class UiTheme
 
         _wait.Report(message);
         _wait.Update();
+
+        // Processa as mensagens pendentes para que a janela de espera seja DESENHADA
+        // antes de a operacao comecar. Sem isso ela so aparecia depois que a thread
+        // da interface fosse liberada (ou seja, quando o trabalho ja tinha terminado).
+        Application.DoEvents();
+    }
+
+    /// <summary>
+    /// Executa um trabalho demorado em segundo plano, mostrando a janela de espera
+    /// desde o inicio. O trabalho roda fora da thread da interface; ao terminar, o
+    /// controle volta para a thread da interface (o resultado e descartado).
+    /// </summary>
+    public static async Task RunBusyAsync(IWin32Window? owner, string message, Action work)
+    {
+        BeginWait(owner, message);
+
+        try
+        {
+            await Task.Run(work).ConfigureAwait(true);
+        }
+        finally
+        {
+            EndWait();
+        }
+    }
+
+    /// <summary>Igual a <see cref="RunBusyAsync(IWin32Window?, string, Action)"/>, devolvendo o resultado.</summary>
+    public static async Task<T> RunBusyAsync<T>(IWin32Window? owner, string message, Func<T> work)
+    {
+        BeginWait(owner, message);
+
+        try
+        {
+            return await Task.Run(work).ConfigureAwait(true);
+        }
+        finally
+        {
+            EndWait();
+        }
     }
 
     /// <summary>Atualiza o texto da janela de espera, quando ela estiver aberta.</summary>

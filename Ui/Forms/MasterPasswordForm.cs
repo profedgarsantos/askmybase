@@ -21,7 +21,7 @@ public enum MasterPasswordMode
 /// ou troca a senha. A chave do banco (SQLCipher) e derivada da senha e nunca gravada;
 /// a opcao "lembrar" guarda a chave cifrada pela DPAPI do Windows.
 /// </summary>
-public partial class MasterPasswordForm : KryptonForm
+public partial class MasterPasswordForm : AppForm
 {
     private readonly MasterPasswordMode _mode;
     private bool _showRemember;
@@ -65,8 +65,8 @@ public partial class MasterPasswordForm : KryptonForm
             case MasterPasswordMode.Create:
                 Text = "AskMyBase - criar senha mestra";
                 headerLabel.Text = "Defina a senha mestra";
-                hintLabel.Text = "A senha protege o banco local (SQLite criptografado com SQLCipher) que guarda\n"
-                    + "suas conexoes, API keys e regras. Nao ha recuperacao: guarde-a com cuidado.";
+                hintLabel.Text = "A senha protege o banco local (SQLite criptografado) com conexoes e API keys.\n"
+                    + "Se voce esquece-la, o banco nao abre mais: nao ha como recuperar os dados.";
                 captionLabel.Text = "Senha mestra";
                 confirmCaption.Text = "Repita a senha";
                 btnOk.Values.Text = "Criar e abrir";
@@ -84,7 +84,7 @@ public partial class MasterPasswordForm : KryptonForm
                 Text = "AskMyBase - alterar senha mestra";
                 headerLabel.Text = "Altere a senha mestra";
                 hintLabel.Text = "Informe a senha atual e defina a nova senha. O banco local sera\n"
-                    + "reencriptado com a nova chave.";
+                    + "reencriptado com a nova chave: nao ha como recuperar a senha.";
                 captionLabel.Text = "Senha atual";
                 btnOk.Values.Text = "Alterar senha";
                 btnCancel.Values.Text = "Cancelar";

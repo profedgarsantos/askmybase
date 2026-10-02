@@ -18,10 +18,12 @@ public sealed class ModelCatalogService
     private static readonly string[] SupportedProviders = { "OpenAI", "Anthropic", "DeepSeek" };
 
     private readonly ModelCatalogRepository _repository;
+    private readonly AiProviderRepository _providers;
 
-    public ModelCatalogService(ModelCatalogRepository repository)
+    public ModelCatalogService(ModelCatalogRepository repository, AiProviderRepository providers)
     {
         _repository = repository;
+        _providers = providers;
     }
 
     public List<ModelCatalogEntry> GetAll() => _repository.GetAll();
@@ -32,12 +34,25 @@ public sealed class ModelCatalogService
     public List<ModelCatalogEntry> ForProvider(AiProviderKind kind)
         => ForProvider(AiProviderInfo.CatalogProvider(kind));
 
+    /// <summary>Modelos de um provedor cadastrado (inclusive os personalizados).</summary>
+    public List<ModelCatalogEntry> ForProvider(AiProviderConfig provider)
+        => ForProvider(AiProviderInfo.CatalogProvider(provider));
+
     /// <summary>Insere a lista embutida na primeira execucao (nao sobrescreve dados ja sincronizados).</summary>
     public void EnsureSeeded()
     {
         _repository.Upsert(StaticModelCatalog.All);
-        _repository.DeleteProvidersExcept(SupportedProviders);
-        _repository.DeleteNonNativeIds();
+
+        // Mantem os modelos dos tres provedores embutidos e tambem os de cada
+        // provedor personalizado, identificado pelo nome dado pelo usuario.
+        var keep = SupportedProviders
+            .Concat(_providers.GetAll()
+                .Where(p => p.Kind == AiProviderKind.Custom && !string.IsNullOrWhiteSpace(p.DisplayName))
+                .Select(p => p.DisplayName.Trim()))
+            .ToList();
+
+        _repository.DeleteProvidersExcept(keep);
+        _repository.DeleteNonNativeIds(SupportedProviders);
         _repository.RefreshNewFlags(NewThresholdDays);
     }
 
@@ -51,9 +66,9 @@ public sealed class ModelCatalogService
     {
         var entries = await ReadLiveModelsAsync(provider, cancellationToken);
 
-        UpsertLive(AiProviderInfo.CatalogProvider(provider.Kind), entries);
+        UpsertLive(AiProviderInfo.CatalogProvider(provider), entries);
 
-        _repository.DeleteNonNativeIds();
+        _repository.DeleteNonNativeIds(SupportedProviders);
         _repository.RefreshNewFlags(NewThresholdDays);
 
         return entries
@@ -131,15 +146,19 @@ public sealed class ModelCatalogService
         if (!document.RootElement.TryGetProperty("data", out var data))
             throw new InvalidOperationException("a resposta nao trouxe a lista de modelos");
 
-        var providerName = AiProviderInfo.CatalogProvider(provider.Kind);
+        var providerName = AiProviderInfo.CatalogProvider(provider);
         var takesOpenAiDates = provider.Kind == AiProviderKind.ChatGpt;
+
+        // Ids de agregador/variante nao existem nas APIs diretas dos provedores
+        // embutidos; nos personalizados sao aceitos (muitos usam barra no id).
+        var requiresNativeId = provider.Kind != AiProviderKind.Custom;
         var entries = new List<ModelCatalogEntry>();
 
         foreach (var item in data.EnumerateArray())
         {
             var id = item.TryGetProperty("id", out var idValue) ? idValue.GetString() : null;
 
-            if (string.IsNullOrWhiteSpace(id) || !IsNativeId(id!))
+            if (string.IsNullOrWhiteSpace(id) || (requiresNativeId && !IsNativeId(id!)))
                 continue;
 
             if (takesOpenAiDates && !LooksLikeChatModel(id!))

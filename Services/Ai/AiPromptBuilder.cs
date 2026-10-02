@@ -25,10 +25,12 @@ public static class AiPromptBuilder
         "sugeridas (SQL quando o banco for relacional) e Recomendacoes praticas.";
 
     /// <summary>Monta o prompt de sistema, incluindo as regras habilitadas como restricoes.</summary>
-    public static string BuildSystemPrompt(IEnumerable<AnalysisRule> rules, string? extraInstructions = null)
+    public static string BuildSystemPrompt(IEnumerable<AnalysisRule> rules, string? extraInstructions = null,
+        DatabaseKind? kind = null)
     {
         var builder = new StringBuilder(BaseSystemPrompt);
         var list = rules.Where(r => r.IsEnabled).ToList();
+        var scopeLabel = kind is { } k ? DatabaseKindInfo.ObjectLabel(k) : "tabela";
 
         builder.AppendLine();
         builder.AppendLine();
@@ -42,7 +44,7 @@ public static class AiPromptBuilder
                 var rule = list[i];
                 var scope = string.IsNullOrWhiteSpace(rule.TableName)
                     ? string.Empty
-                    : $" [tabela {rule.TableName}]";
+                    : $" [{scopeLabel} {rule.TableName}]";
 
                 builder.AppendLine($"{i + 1}. {rule.Name}{scope} ({rule.OriginDisplay}): {rule.Prompt}");
             }
@@ -215,19 +217,119 @@ public static class AiPromptBuilder
     }
 
     /// <summary>Prompt do usuario da etapa 2: a IA analisa o resultado da consulta executada.</summary>
-    public static string BuildAnswerPrompt(string question, string sql, string dataResult, int maxChars = 200_000)
+    public static string BuildAnswerPrompt(string question, string sql, string dataResult,
+        DatabaseKind? kind = null, int maxChars = 200_000)
     {
+        var noSql = kind is { } k && DatabaseKindInfo.IsNoSql(k);
+
         var builder = new StringBuilder();
         builder.AppendLine("== PERGUNTA DO USUARIO ==");
         builder.AppendLine(string.IsNullOrWhiteSpace(question) ? "(sem pergunta)" : question);
         builder.AppendLine();
-        builder.AppendLine("== SQL EXECUTADO ==");
-        builder.AppendLine(string.IsNullOrWhiteSpace(sql) ? "(nenhum SQL gerado)" : sql);
+        builder.AppendLine(noSql ? "== CONSULTA EXECUTADA ==" : "== SQL EXECUTADO ==");
+        builder.AppendLine(string.IsNullOrWhiteSpace(sql) ? "(nenhuma consulta gerada)" : sql);
         builder.AppendLine();
         builder.AppendLine("== RESULTADO DA CONSULTA ==");
         builder.AppendLine(string.IsNullOrWhiteSpace(dataResult) ? "(sem dados retornados)" : dataResult);
         builder.AppendLine();
         builder.AppendLine("Responda a pergunta do usuario com base no resultado acima, validando tambem as regras fornecidas.");
+
+        var text = builder.ToString();
+        return text.Length > maxChars ? text[..maxChars] : text;
+    }
+
+    /// <summary>
+    /// Prompt de sistema do fluxo NoSQL: o banco nao usa SQL, entao a IA responde com
+    /// base na estrutura (colecoes/campos), nas amostras de documentos e nas regras.
+    /// </summary>
+    public static string BuildNoSqlSystemPrompt(IEnumerable<AnalysisRule> rules, string? extraInstructions = null)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("Voce e um especialista em bancos NoSQL orientados a documentos (MongoDB e Cloud Firestore).");
+        builder.AppendLine("O banco desta conexao NAO usa SQL, tabelas, colunas relacionais nem chaves estrangeiras:");
+        builder.AppendLine("trabalhe sempre com colecoes, campos e documentos.");
+        builder.AppendLine("Regras obrigatorias:");
+        builder.AppendLine("- NUNCA gere, sugira ou mencione consultas SQL; SQL nao se aplica a este banco.");
+        builder.AppendLine("- Baseie-se somente na estrutura, nas amostras de documentos e nas regras fornecidas no contexto.");
+        builder.AppendLine("- Nao invente colecoes, campos ou valores que nao aparecam no contexto.");
+        builder.AppendLine("- Quando faltar informacao para concluir algo, diga isso explicitamente.");
+        builder.AppendLine();
+        builder.AppendLine("Responda em portugues do Brasil, em Markdown, com titulos curtos e as secoes:");
+        builder.AppendLine("Resumo, Achados (com severidade Alta/Media/Baixa), Evidencias e Recomendacoes praticas.");
+
+        var list = rules.Where(r => r.IsEnabled).ToList();
+
+        if (list.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("REGRAS OBRIGATORIAS (valide e reporte cada uma delas):");
+
+            for (var i = 0; i < list.Count; i++)
+            {
+                var rule = list[i];
+                var scope = string.IsNullOrWhiteSpace(rule.TableName)
+                    ? string.Empty
+                    : $" [colecao {rule.TableName}]";
+
+                builder.AppendLine($"{i + 1}. {rule.Name}{scope} ({rule.OriginDisplay}): {rule.Prompt}");
+            }
+        }
+        else
+        {
+            builder.AppendLine();
+            builder.AppendLine("Nenhuma regra especifica foi configurada; faca uma analise tecnica geral da base.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(extraInstructions))
+        {
+            builder.AppendLine();
+            builder.AppendLine("INSTRUCOES ADICIONAIS:");
+            builder.AppendLine(extraInstructions);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>Prompt do usuario do fluxo NoSQL: estrutura, amostras de documentos e a pergunta.</summary>
+    public static string BuildNoSqlUserPrompt(string question, DatabaseSchema? schema,
+        IReadOnlyList<SampleBlock> samples, string? sourceCodeDigest = null, int maxChars = 160_000)
+    {
+        var builder = new StringBuilder();
+
+        if (schema is not null)
+        {
+            builder.AppendLine("== ESTRUTURA DO BANCO NOSQL ==");
+            builder.AppendLine(schema.ToPromptDigest());
+            builder.AppendLine();
+        }
+
+        foreach (var sample in samples)
+        {
+            builder.AppendLine($"== AMOSTRA DE DOCUMENTOS: {sample.Table} ==");
+
+            if (sample.Columns.Length > 0)
+                builder.AppendLine(string.Join(" | ", sample.Columns));
+
+            foreach (var row in sample.Rows)
+                builder.AppendLine(string.Join(" | ", row.Select(v => v ?? "NULL")));
+
+            builder.AppendLine();
+
+            if (builder.Length > maxChars)
+                break;
+        }
+
+        if (!string.IsNullOrWhiteSpace(sourceCodeDigest))
+        {
+            builder.AppendLine("== CODIGO-FONTE DO PROJETO DO USUARIO ==");
+            builder.AppendLine(sourceCodeDigest);
+            builder.AppendLine();
+        }
+
+        builder.AppendLine("== PERGUNTA ==");
+        builder.AppendLine(string.IsNullOrWhiteSpace(question) ? "(sem pergunta)" : question);
+        builder.AppendLine();
+        builder.AppendLine("Responda a pergunta usando a estrutura, os documentos de amostra e as regras. Nao gere SQL.");
 
         var text = builder.ToString();
         return text.Length > maxChars ? text[..maxChars] : text;
@@ -240,28 +342,50 @@ public static class AiPromptBuilder
     /// </summary>
     public static string BuildSchemaSummaryPrompt(DatabaseSchema schema, int maxChars = 60_000)
     {
+        var noSql = schema.IsNoSql;
+
         var builder = new StringBuilder();
-        builder.AppendLine("Analise a estrutura do banco de dados abaixo (tabelas, colunas, chaves primarias e");
-        builder.AppendLine("relacionamentos declarados) e produza um resumo analitico elaborado, em Markdown.");
+        builder.AppendLine(noSql
+            ? "Analise a estrutura do banco NoSQL orientado a documentos abaixo (colecoes e campos, inferidos"
+              + " por amostragem de documentos) e produza um resumo analitico elaborado, em Markdown."
+            : "Analise a estrutura do banco relacional abaixo (tabelas, colunas, chaves primarias e"
+              + " relacionamentos declarados) e produza um resumo analitico elaborado, em Markdown.");
         builder.AppendLine();
         builder.AppendLine("Organize a resposta exatamente nestas secoes:");
         builder.AppendLine("## Visao geral");
         builder.AppendLine("## Entidades principais");
-        builder.AppendLine("## Relacionamentos e integridade referencial");
+        builder.AppendLine(noSql
+            ? "## Referencias entre colecoes"
+            : "## Relacionamentos e integridade referencial");
         builder.AppendLine("## Regras de negocio implicitas");
         builder.AppendLine("## Riscos e inconsistencias");
         builder.AppendLine("## Recomendacoes");
         builder.AppendLine();
         builder.AppendLine("Diretrizes:");
-        builder.AppendLine("- Baseie-se SOMENTE no que a estrutura mostra; nao invente tabelas, colunas ou valores.");
-        builder.AppendLine("- Em \"Relacionamentos\", explique cada chave estrangeira (quem aponta para quem) e classifique");
-        builder.AppendLine("  o vinculo como 1:1, 1:N ou N:N, apontando tambem tabelas sem chave estrangeira declarada.");
-        builder.AppendLine("- Aponte tabelas sem chave primaria, colunas obrigatorias, dominios de valor provaveis e campos");
-        builder.AppendLine("  sensiveis (dados pessoais e LGPD).");
-        builder.AppendLine("- Descreva as regras de negocio que a modelagem sugere, sem listar novamente todas as colunas.");
+        builder.AppendLine(noSql
+            ? "- Baseie-se SOMENTE no que a estrutura mostra; nao invente colecoes, campos ou valores."
+            : "- Baseie-se SOMENTE no que a estrutura mostra; nao invente tabelas, colunas ou valores.");
+
+        if (noSql)
+        {
+            builder.AppendLine("- Trate tudo como colecoes e documentos (nunca tabelas, colunas ou SQL).");
+            builder.AppendLine("- Em \"Referencias entre colecoes\", aponte campos que guardam ids/referencias e o vinculo");
+            builder.AppendLine("  provavel entre colecoes; o NoSQL nao declara chaves estrangeiras, entao registre como inferencia.");
+            builder.AppendLine("- Aponte colecoes sem o campo _id/Id, campos sempre presentes, dominios de valor provaveis e");
+            builder.AppendLine("  campos sensiveis (dados pessoais e LGPD).");
+        }
+        else
+        {
+            builder.AppendLine("- Em \"Relacionamentos\", explique cada chave estrangeira (quem aponta para quem) e classifique");
+            builder.AppendLine("  o vinculo como 1:1, 1:N ou N:N, apontando tambem tabelas sem chave estrangeira declarada.");
+            builder.AppendLine("- Aponte tabelas sem chave primaria, colunas obrigatorias, dominios de valor provaveis e campos");
+            builder.AppendLine("  sensiveis (dados pessoais e LGPD).");
+        }
+
+        builder.AppendLine("- Descreva as regras de negocio que a modelagem sugere, sem listar novamente todas as colunas/campos.");
         builder.AppendLine("- Escreva em portugues do Brasil, de forma direta, tecnica e util para quem vai criar regras de auditoria.");
         builder.AppendLine();
-        builder.AppendLine("== ESTRUTURA DO BANCO ==");
+        builder.AppendLine(noSql ? "== ESTRUTURA DO BANCO NOSQL ==" : "== ESTRUTURA DO BANCO ==");
         builder.AppendLine(schema.ToPromptDigest(maxChars));
         return builder.ToString();
     }
@@ -298,6 +422,10 @@ public static class AiPromptBuilder
         builder.AppendLine("Responda SOMENTE com um array JSON, sem texto extra, no formato:");
         builder.AppendLine("[{\"name\": \"Nome curto da regra\", \"table\": \"nome_da_tabela_ou_vazio\", \"prompt\": \"instrucao objetiva de validacao\"}]");
         builder.AppendLine();
+        builder.AppendLine("Use exatamente estas chaves, em ingles e minusculas: \"name\", \"table\" e \"prompt\".");
+        builder.AppendLine("Em \"table\", informe a tabela correspondente; em banco NoSQL (MongoDB/Firestore), a colecao.");
+        builder.AppendLine("Deixe \"table\" vazio quando a regra valer para todo o banco.");
+        builder.AppendLine();
         builder.AppendLine("== RESUMO DA ESTRUTURA ==");
         builder.AppendLine(schemaSummary);
 
@@ -321,6 +449,9 @@ public static class AiPromptBuilder
         builder.AppendLine();
         builder.AppendLine("Responda SOMENTE com um array JSON, sem texto extra, no formato:");
         builder.AppendLine("[{\"name\": \"Nome curto da regra\", \"table\": \"tabela_ou_entidade_ou_vazio\", \"prompt\": \"instrucao objetiva de validacao\"}]");
+        builder.AppendLine();
+        builder.AppendLine("Use exatamente estas chaves, em ingles e minusculas: \"name\", \"table\" e \"prompt\".");
+        builder.AppendLine("Em \"table\", informe a tabela/entidade correspondente; em banco NoSQL (MongoDB/Firestore), a colecao.");
         builder.AppendLine();
         builder.AppendLine("Limite: " + maxRules + " regras.");
         builder.AppendLine();

@@ -24,11 +24,12 @@ public sealed class AppServices
         Providers.EnsureSeeded();
 
         Connectors = DatabaseConnectorFactory.CreateDefault();
-        Catalog = new ModelCatalogService(CatalogRepository);
+        Catalog = new ModelCatalogService(CatalogRepository, Providers);
         Catalog.EnsureSeeded();
 
         RuleGenerator = new RuleGeneratorService(Rules);
         Analysis = new AnalysisService(Runs, Connectors);
+        Company = new CompanyService(Database);
     }
 
     public static AppServices Current => _current
@@ -54,6 +55,7 @@ public sealed class AppServices
     public ModelCatalogService Catalog { get; }
     public RuleGeneratorService RuleGenerator { get; }
     public AnalysisService Analysis { get; }
+    public CompanyService Company { get; }
 
     /// <summary>Conexao selecionada pelo usuario, compartilhada entre as telas.</summary>
     public ConnectionProfile? SelectedConnection { get; set; }

@@ -84,18 +84,24 @@ public sealed class ConnectionRepository
 
 public sealed class AiProviderRepository
 {
+    /// <summary>Chave da configuracao que guarda o provedor padrao das telas de analise.</summary>
+    private const string DefaultProviderKey = "Ai.DefaultProviderId";
+
+    /// <summary>Chave da configuracao que guarda o modelo padrao das telas de analise.</summary>
+    private const string DefaultModelKey = "Ai.DefaultModel";
+
     private readonly AppDatabase _db;
 
     public AiProviderRepository(AppDatabase db) => _db = db;
 
-    /// <summary>Garante que os tres provedores existam (Claude Code, ChatGPT e DeepSeek).</summary>
+    /// <summary>Garante que os tres provedores embutidos existam (Claude Code, ChatGPT e DeepSeek).</summary>
     public void EnsureSeeded()
     {
         using var context = _db.CreateContext();
 
         var existing = context.AiProviders.Select(p => p.Kind).ToList();
 
-        foreach (AiProviderKind kind in AiProviderInfo.All)
+        foreach (AiProviderKind kind in AiProviderInfo.Seeded)
         {
             if (existing.Contains(kind))
                 continue;
@@ -135,6 +141,18 @@ public sealed class AiProviderRepository
         return context.AiProviders.FirstOrDefault(p => p.Id == id);
     }
 
+    /// <summary>Cadastra um provedor novo (usado pelos provedores personalizados).</summary>
+    public long Insert(AiProviderConfig config)
+    {
+        config.UpdatedUtc = DateTime.UtcNow;
+
+        using var context = _db.CreateContext();
+        context.AiProviders.Add(config);
+        context.SaveChanges();
+
+        return config.Id;
+    }
+
     public void Save(AiProviderConfig config)
     {
         config.UpdatedUtc = DateTime.UtcNow;
@@ -144,12 +162,61 @@ public sealed class AiProviderRepository
         context.SaveChanges();
     }
 
+    /// <summary>Remove o provedor e, se ele era o padrao, limpa a selecao padrao.</summary>
+    public void Delete(long id)
+    {
+        using var context = _db.CreateContext();
+        context.AiProviders.Where(p => p.Id == id).ExecuteDelete();
+
+        if (GetDefaultProviderId() == id)
+            SetDefault(null, string.Empty);
+    }
+
     /// <summary>
     /// Provedores liberados para as telas de analise: ativos, com o teste de chamada
     /// aprovado e (no modo API) com a chave cadastrada.
     /// </summary>
     public List<AiProviderConfig> GetReady()
         => GetAll().Where(p => p.IsReady).ToList();
+
+    /// <summary>Id do provedor padrao, ou nulo quando nenhum foi escolhido.</summary>
+    public long? GetDefaultProviderId()
+        => long.TryParse(_db.GetSetting(DefaultProviderKey), out var id) ? id : null;
+
+    /// <summary>Modelo padrao escolhido para o provedor padrao.</summary>
+    public string GetDefaultModel() => _db.GetSetting(DefaultModelKey) ?? string.Empty;
+
+    /// <summary>Define (ou limpa, com id nulo) o provedor e o modelo padrao das telas.</summary>
+    public void SetDefault(long? providerId, string model)
+    {
+        _db.SetSetting(DefaultProviderKey, providerId?.ToString() ?? string.Empty);
+        _db.SetSetting(DefaultModelKey, providerId is null ? string.Empty : model ?? string.Empty);
+    }
+
+    /// <summary>Indice do provedor padrao na lista informada (-1 quando nao houver).</summary>
+    public int IndexOfDefault(IReadOnlyList<AiProviderConfig> providers)
+    {
+        var id = GetDefaultProviderId();
+
+        if (id is null)
+            return -1;
+
+        for (var i = 0; i < providers.Count; i++)
+            if (providers[i].Id == id)
+                return i;
+
+        return -1;
+    }
+
+    /// <summary>Modelo a usar: o padrao das telas quando for o provedor padrao, senao o do provedor.</summary>
+    public string ModelFor(AiProviderConfig provider)
+    {
+        var model = GetDefaultModel();
+
+        return provider.Id == GetDefaultProviderId() && !string.IsNullOrWhiteSpace(model)
+            ? model
+            : provider.EffectiveModel;
+    }
 
     /// <summary>Grava apenas o resultado do teste de chamada, sem alterar as demais configuracoes.</summary>
     public void SaveTestResult(long id, bool ok, string message)
@@ -355,16 +422,21 @@ public sealed class ModelCatalogRepository
     }
 
     /// <summary>
-    /// Remove identificadores que nao sao nativos dos provedores: ids no formato de
-    /// agregador ("anthropic/claude-...") ou de variante (":batch", ":free") nao existem
-    /// nas APIs diretas da OpenAI, Anthropic e DeepSeek e nao podem ser chamados.
+    /// Remove, apenas nos provedores informados, identificadores que nao sao nativos:
+    /// ids no formato de agregador ("anthropic/claude-...") ou de variante (":batch",
+    /// ":free") nao existem nas APIs diretas da OpenAI, Anthropic e DeepSeek e nao
+    /// podem ser chamados. Os provedores personalizados sao poupados, porque muitos
+    /// usam ids com barra (ex.: agregadores).
     /// </summary>
-    public int DeleteNonNativeIds()
+    public int DeleteNonNativeIds(IEnumerable<string> providers)
     {
+        var scoped = providers.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         using var context = _db.CreateContext();
 
         var removals = context.ModelCatalog
             .ToList()
+            .Where(e => scoped.Contains(e.Provider))
             .Where(e => e.ModelId.Contains('/') || e.ModelId.Contains(':'))
             .ToList();
 

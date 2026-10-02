@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -13,12 +13,22 @@
     <Description>AskMyBase - conexoes multi-banco e analise de dados com IA</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Icone da aplicacao (exe) e, por padrao, das janelas -->
+    <ApplicationIcon>Resources\microed.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <!-- Icone embutido no assembly, aplicado a todas as janelas (ver AppForm/UiTheme) -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\microed.ico">
+      <LogicalName>AskMyBase.microed.ico</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
 
   <!-- Interface: Krypton Suite (Standard Toolkit) -->
   <ItemGroup>
     <PackageReference Include="Krypton.Toolkit" Version="105.26.7.201" />
     <PackageReference Include="Krypton.Navigator" Version="105.26.7.201" />
+    <PackageReference Include="PDFsharp-GDI" Version="6.2.4" />
   </ItemGroup>
 
   <!-- Armazenamento local criptografado (SQLite + SQLCipher) com EF Core -->
@@ -34,6 +44,13 @@
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
     <PackageReference Include="MongoDB.Driver" Version="3.12.0" />
     <PackageReference Include="Google.Cloud.Firestore" Version="4.4.0" />
+  </ItemGroup>
+
+  <!-- Documentacao em HTML (aberta pelo botao "Documentacao" da tela inicial) -->
+  <ItemGroup>
+    <None Update="Help\**\*.*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>

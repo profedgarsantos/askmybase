@@ -38,6 +38,7 @@ public sealed class DatabaseConnectorFactory
         new MySqlConnectorService(),
         new PostgreSqlConnectorService(),
         new SqlServerConnectorService(),
+        new SqliteConnectorService(),
         new MongoDbConnectorService(),
         new FirebaseConnectorService()
     });

@@ -8,7 +8,8 @@ public enum DatabaseKind
     PostgreSql,
     SqlServer,
     MongoDb,
-    Firebase
+    Firebase,
+    Sqlite
 }
 
 public enum AiProviderKind
@@ -20,7 +21,10 @@ public enum AiProviderKind
     ChatGpt,
 
     /// <summary>DeepSeek (API compativel com OpenAI).</summary>
-    DeepSeek
+    DeepSeek,
+
+    /// <summary>Provedor cadastrado pelo usuario (API compativel com OpenAI).</summary>
+    Custom
 }
 
 public enum AiInvocationMode
@@ -65,8 +69,52 @@ public static class DatabaseKindInfo
         _ => 0
     };
 
+    /// <summary>Servidor sugerido para o tipo (vazio quando o tipo nao usa servidor).</summary>
+    public static string DefaultHost(DatabaseKind kind) => kind switch
+    {
+        DatabaseKind.MySql => "localhost",
+        DatabaseKind.PostgreSql => "localhost",
+        DatabaseKind.SqlServer => "localhost",
+        DatabaseKind.MongoDb => "localhost",
+        _ => string.Empty
+    };
+
+    /// <summary>Usuario sugerido para o tipo (vazio quando o tipo nao usa usuario).</summary>
+    public static string DefaultUsername(DatabaseKind kind) => kind switch
+    {
+        DatabaseKind.MySql => "root",
+        DatabaseKind.PostgreSql => "postgres",
+        _ => string.Empty
+    };
+
+    /// <summary>Banco inicial sugerido (vazio quando o servidor nao exige um banco).</summary>
+    public static string DefaultDatabase(DatabaseKind kind) => kind switch
+    {
+        DatabaseKind.PostgreSql => "postgres",
+        DatabaseKind.SqlServer => "master",
+        _ => string.Empty
+    };
+
+    /// <summary>Tipos em que a listagem pode incluir os bancos de sistema (opcional).</summary>
+    public static bool HasSystemDatabases(DatabaseKind kind) => kind is DatabaseKind.MySql
+        or DatabaseKind.PostgreSql;
+
+    /// <summary>Bancos relacionais: usam SQL, tabelas, colunas e chaves estrangeiras.</summary>
     public static bool IsSql(DatabaseKind kind) => kind is DatabaseKind.MySql
-        or DatabaseKind.PostgreSql or DatabaseKind.SqlServer;
+        or DatabaseKind.PostgreSql or DatabaseKind.SqlServer or DatabaseKind.Sqlite;
+
+    /// <summary>Bancos relacionais (alias semantico de <see cref="IsSql"/>).</summary>
+    public static bool IsRelational(DatabaseKind kind) => IsSql(kind);
+
+    /// <summary>Bancos NoSQL orientados a documentos (MongoDB e Firestore): colecoes e campos.</summary>
+    public static bool IsNoSql(DatabaseKind kind) => kind is DatabaseKind.MongoDb
+        or DatabaseKind.Firebase;
+
+    /// <summary>Rotulo do objeto de dados no vocabulario do tipo: "tabela" ou "colecao".</summary>
+    public static string ObjectLabel(DatabaseKind kind) => IsNoSql(kind) ? "colecao" : "tabela";
+
+    /// <summary>Rotulo do registro no vocabulario do tipo: "linha" ou "documento".</summary>
+    public static string RowLabel(DatabaseKind kind) => IsNoSql(kind) ? "documento" : "linha";
 
     public static string Display(DatabaseKind kind) => kind switch
     {
@@ -75,6 +123,7 @@ public static class DatabaseKindInfo
         DatabaseKind.SqlServer => "SQL Server",
         DatabaseKind.MongoDb => "MongoDB",
         DatabaseKind.Firebase => "Firebase / Firestore",
+        DatabaseKind.Sqlite => "SQLite",
         _ => kind.ToString()
     };
 
@@ -86,6 +135,7 @@ public static class DatabaseKindInfo
         DatabaseKind.SqlServer => "Microsoft SQL Server (TCP/IP)",
         DatabaseKind.MongoDb => "MongoDB (TCP/IP)",
         DatabaseKind.Firebase => "Firebase / Cloud Firestore",
+        DatabaseKind.Sqlite => "SQLite (arquivo local)",
         _ => kind.ToString()
     };
 
@@ -94,11 +144,20 @@ public static class DatabaseKindInfo
 
 public static class AiProviderInfo
 {
+    /// <summary>Provedores criados pela aplicacao. Os personalizados sao criados pelo usuario.</summary>
+    public static readonly AiProviderKind[] Seeded =
+    {
+        AiProviderKind.ClaudeCode,
+        AiProviderKind.ChatGpt,
+        AiProviderKind.DeepSeek
+    };
+
     public static string Display(AiProviderKind kind) => kind switch
     {
         AiProviderKind.ClaudeCode => "Claude Code (Anthropic)",
         AiProviderKind.ChatGpt => "ChatGPT (OpenAI)",
         AiProviderKind.DeepSeek => "DeepSeek",
+        AiProviderKind.Custom => "Personalizado",
         _ => kind.ToString()
     };
 
@@ -127,7 +186,16 @@ public static class AiProviderInfo
         _ => kind.ToString()
     };
 
-    public static Array All => Enum.GetValues(typeof(AiProviderKind));
+    /// <summary>
+    /// Nome do provedor no catalogo de modelos. Os provedores personalizados sao
+    /// separados pelo nome dado pelo usuario, para nao misturarem seus modelos.
+    /// </summary>
+    public static string CatalogProvider(AiProviderConfig config)
+        => config.Kind == AiProviderKind.Custom
+            ? (string.IsNullOrWhiteSpace(config.DisplayName) ? "Personalizado" : config.DisplayName.Trim())
+            : CatalogProvider(config.Kind);
+
+    public static Array All => Seeded;
 }
 
 /// <summary>
@@ -187,6 +255,9 @@ public sealed class ConnectionProfile
                 var project = Extra.Get("ProjectId");
                 return string.IsNullOrWhiteSpace(project) ? "(projeto nao informado)" : project!;
             }
+
+            if (Kind == DatabaseKind.Sqlite)
+                return string.IsNullOrWhiteSpace(Host) ? "(arquivo nao informado)" : Host;
 
             if (!string.IsNullOrWhiteSpace(ConnectionString))
                 return "(connection string manual)";

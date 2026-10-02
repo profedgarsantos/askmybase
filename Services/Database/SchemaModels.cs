@@ -82,24 +82,45 @@ public sealed class DatabaseSchema
         $"{DatabaseKindInfo.Display(Kind)} - banco '{Database}' - {Tables.Count} objetos, "
         + $"{ColumnCount} colunas, {RelationshipCount} relacionamento(s)";
 
+    /// <summary>Banco NoSQL orientado a documentos (MongoDB/Firestore).</summary>
+    public bool IsNoSql => DatabaseKindInfo.IsNoSql(Kind);
+
     /// <summary>
-    /// Texto enviado a IA descrevendo a estrutura (tabelas, colunas e relacionamentos),
-    /// com corte de tamanho.
+    /// Texto enviado a IA descrevendo a estrutura, com corte de tamanho. O vocabulario
+    /// acompanha o tipo do banco: relacionais usam tabelas/colunas/chaves (PK, FK),
+    /// NoSQL usa colecoes/campos/documentos.
     /// </summary>
     public string ToPromptDigest(int maxChars = 60_000)
     {
+        var noSql = IsNoSql;
         var builder = new StringBuilder();
         builder.AppendLine($"Banco: {Database} ({DatabaseKindInfo.Display(Kind)})");
-        builder.AppendLine($"Relacionamentos declarados no banco: {RelationshipCount}");
+        builder.AppendLine(noSql
+            ? "Banco NoSQL orientado a documentos: colecoes e campos, sem chaves estrangeiras declaradas e sem SQL."
+            : $"Relacionamentos declarados no banco: {RelationshipCount}");
 
         foreach (var table in Tables)
         {
-            var rows = table.RowCount is >= 0 ? $", ~{table.RowCount:N0} linhas" : string.Empty;
+            var objectType = string.IsNullOrWhiteSpace(table.ObjectType)
+                ? DatabaseKindInfo.ObjectLabel(Kind)
+                : table.ObjectType;
+
+            var rows = table.RowCount is >= 0
+                ? $", ~{table.RowCount:N0} {DatabaseKindInfo.RowLabel(Kind)}(s)"
+                : string.Empty;
+
             builder.AppendLine();
-            builder.AppendLine($"TABELA {table.FullName} ({table.ObjectType}{rows})");
+            builder.AppendLine($"{objectType.ToUpperInvariant()} {table.FullName}{rows}");
 
             foreach (var column in table.Columns)
             {
+                if (noSql)
+                {
+                    var marker = column.IsPrimaryKey ? " [id]" : column.IsNullable ? string.Empty : " [obrigatorio]";
+                    builder.AppendLine($"  - {column.Name}: {column.TypeDisplay}{marker}");
+                    continue;
+                }
+
                 var flags = new List<string>();
                 flags.Add(column.IsNullable ? "NULL" : "NOT NULL");
                 if (column.IsPrimaryKey)
@@ -110,7 +131,7 @@ public sealed class DatabaseSchema
                 builder.AppendLine($"  - {column.Name}: {column.TypeDisplay} [{string.Join(", ", flags)}]");
             }
 
-            if (table.ForeignKeys.Count > 0)
+            if (!noSql && table.ForeignKeys.Count > 0)
             {
                 builder.AppendLine("  RELACIONAMENTOS:");
 

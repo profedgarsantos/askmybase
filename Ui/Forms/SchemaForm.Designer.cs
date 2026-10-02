@@ -22,6 +22,7 @@ partial class SchemaForm
         this.txtHelp = new Krypton.Toolkit.KryptonTextBox();
         this.pnlActions = new Krypton.Toolkit.KryptonPanel();
         this.btnRead = new Krypton.Toolkit.KryptonButton();
+        this.btnPdf = new Krypton.Toolkit.KryptonButton();
         this.btnClose = new Krypton.Toolkit.KryptonButton();
         this.lblProviderCaption = new Krypton.Toolkit.KryptonLabel();
         this.cboProvider = new Krypton.Toolkit.KryptonComboBox();
@@ -29,7 +30,7 @@ partial class SchemaForm
         this.cboModel = new Krypton.Toolkit.KryptonComboBox();
         this.pnlSchemaToolbar = new System.Windows.Forms.FlowLayoutPanel();
         this.hgSchema = new Krypton.Toolkit.KryptonHeaderGroup();
-        this.txtSummary = new Krypton.Toolkit.KryptonTextBox();
+        this.rtbSummary = new System.Windows.Forms.RichTextBox();
         this.pnlStatus = new Krypton.Toolkit.KryptonPanel();
         this.lblStatus = new Krypton.Toolkit.KryptonLabel();
         ((System.ComponentModel.ISupportInitialize)(this.pnlTop)).BeginInit();
@@ -170,7 +171,7 @@ partial class SchemaForm
         // 
         // hgSchema.Panel
         // 
-        this.hgSchema.Panel.Controls.Add(this.txtSummary);
+        this.hgSchema.Panel.Controls.Add(this.rtbSummary);
         this.hgSchema.Size = new System.Drawing.Size(956, 396);
         this.hgSchema.TabIndex = 1;
         this.hgSchema.ValuesPrimary.Heading = "Resumo da estrutura";
@@ -178,21 +179,23 @@ partial class SchemaForm
         this.hgSchema.ValuesSecondary.Heading = "Tabelas, chaves e relacionamentos interpretados pela IA";
         this.hgSchema.ValuesSecondary.Image = null;
         // 
-        // txtSummary
+        // rtbSummary
         // 
-        this.txtSummary.Dock = System.Windows.Forms.DockStyle.Fill;
-        this.txtSummary.Location = new System.Drawing.Point(0, 0);
-        this.txtSummary.Multiline = true;
-        this.txtSummary.Name = "txtSummary";
-        this.txtSummary.ReadOnly = true;
-        this.txtSummary.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
-        this.txtSummary.Size = new System.Drawing.Size(954, 350);
-        this.txtSummary.TabIndex = 0;
-        this.txtSummary.WordWrap = true;
+        this.rtbSummary.BackColor = System.Drawing.SystemColors.Window;
+        this.rtbSummary.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+        this.rtbSummary.Dock = System.Windows.Forms.DockStyle.Fill;
+        this.rtbSummary.Location = new System.Drawing.Point(0, 0);
+        this.rtbSummary.Name = "rtbSummary";
+        this.rtbSummary.ReadOnly = true;
+        this.rtbSummary.Size = new System.Drawing.Size(954, 350);
+        this.rtbSummary.TabIndex = 0;
+        this.rtbSummary.Text = "";
+        this.rtbSummary.WordWrap = true;
         // 
         // pnlActions
         // 
         this.pnlActions.Controls.Add(this.btnClose);
+        this.pnlActions.Controls.Add(this.btnPdf);
         this.pnlActions.Controls.Add(this.btnRead);
         this.pnlActions.Dock = System.Windows.Forms.DockStyle.Bottom;
         this.pnlActions.Location = new System.Drawing.Point(0, 546);
@@ -210,6 +213,16 @@ partial class SchemaForm
         this.btnRead.TabIndex = 0;
         this.btnRead.Values.Text = "Ler e resumir";
         this.btnRead.Click += new System.EventHandler(this.OnReadSchema);
+        // 
+        // btnPdf
+        // 
+        this.btnPdf.ButtonStyle = Krypton.Toolkit.ButtonStyle.Standalone;
+        this.btnPdf.Location = new System.Drawing.Point(292, 8);
+        this.btnPdf.Name = "btnPdf";
+        this.btnPdf.Size = new System.Drawing.Size(140, 30);
+        this.btnPdf.TabIndex = 2;
+        this.btnPdf.Values.Text = "Gerar PDF";
+        this.btnPdf.Click += new System.EventHandler(this.OnGeneratePdf);
         // 
         // btnClose
         // 
@@ -292,6 +305,7 @@ partial class SchemaForm
     private Krypton.Toolkit.KryptonTextBox txtHelp;
     private Krypton.Toolkit.KryptonPanel pnlActions;
     private Krypton.Toolkit.KryptonButton btnRead;
+    private Krypton.Toolkit.KryptonButton btnPdf;
     private Krypton.Toolkit.KryptonButton btnClose;
     private System.Windows.Forms.FlowLayoutPanel pnlSchemaToolbar;
     private Krypton.Toolkit.KryptonLabel lblProviderCaption;
@@ -299,7 +313,7 @@ partial class SchemaForm
     private Krypton.Toolkit.KryptonLabel lblModelCaption;
     private Krypton.Toolkit.KryptonComboBox cboModel;
     private Krypton.Toolkit.KryptonHeaderGroup hgSchema;
-    private Krypton.Toolkit.KryptonTextBox txtSummary;
+    private System.Windows.Forms.RichTextBox rtbSummary;
     private Krypton.Toolkit.KryptonPanel pnlStatus;
     private Krypton.Toolkit.KryptonLabel lblStatus;
 }

@@ -10,7 +10,7 @@ namespace AskMyBase.Ui.Forms;
 /// Administração: informações do banco local (SQLite), aparência (paleta Krypton)
 /// e dados gerais da aplicação.
 /// </summary>
-public partial class AdminForm : KryptonForm
+public partial class AdminForm : AppForm
 {
     private sealed class CountRow
     {
@@ -36,40 +36,27 @@ public partial class AdminForm : KryptonForm
         base.OnLoad(e);
 
         LoadPaletteOptions();
-        LoadStorageInfo();
         LoadSecurityInfo();
+        LoadCompanyInfo();
         LoadAboutInfo();
+
+        // A leitura das informacoes do banco roda em segundo plano, com a janela de espera.
+        _ = LoadStorageAsync();
     }
 
     // ---------------- Aba Banco local ----------------
 
-    private void LoadStorageInfo()
+    private void LoadStorageInfo() => _ = LoadStorageAsync();
+
+    /// <summary>Le os dados do banco local em segundo plano e preenche a aba.</summary>
+    private async Task LoadStorageAsync()
     {
         try
         {
-            var lines = new List<string>
-            {
-                $"Pasta de dados   : {AppPaths.Root}",
-                $"Banco (SQLite)   : {AppPaths.DatabaseFile}",
-                $"Tamanho          : {FormatSize(FileSize(AppPaths.DatabaseFile))}",
-                $"Arquivo de senha : {AppPaths.MasterFile}",
-                $"Log              : {AppPaths.LogFile}",
-                $"Exportações      : {AppPaths.ExportFolder}",
-                string.Empty,
-                "O banco é criptografado (SQLCipher). Faça cópias de segurança periódicas."
-            };
+            var counts = await UiTheme.RunBusyAsync(this, "Lendo as informações do banco...", ReadCounts);
 
-            txtStorage.Text = string.Join(Environment.NewLine, lines);
-
-            gridCounts.DataSource = new List<CountRow>
-            {
-                new() { Tabela = "Conexões", Registros = Count("Connections").ToString() },
-                new() { Tabela = "Regras", Registros = Count("Rules").ToString() },
-                new() { Tabela = "Perguntas", Registros = Count("Questions").ToString() },
-                new() { Tabela = "Provedores de IA", Registros = Count("AiProviders").ToString() },
-                new() { Tabela = "Catálogo de modelos", Registros = Count("ModelCatalog").ToString() },
-                new() { Tabela = "Execuções de análise", Registros = Count("AnalysisRuns").ToString() }
-            };
+            txtStorage.Text = BuildStorageText();
+            gridCounts.DataSource = counts;
 
             SetStorageStatus("Informações atualizadas.", UiTheme.Muted);
         }
@@ -78,6 +65,49 @@ public partial class AdminForm : KryptonForm
             SetStorageStatus("Falha ao ler as informações: " + ex.Message, UiTheme.Danger);
         }
     }
+
+    /// <summary>Texto com os caminhos do cofre e as instrucoes de backup/recuperacao.</summary>
+    private static string BuildStorageText()
+    {
+        var lines = new List<string>
+        {
+            $"Pasta de dados   : {AppPaths.Root}",
+            $"Banco (SQLite)   : {AppPaths.DatabaseFile}",
+            $"Tamanho          : {FormatSize(FileSize(AppPaths.DatabaseFile))}",
+            $"Arquivo de senha : {AppPaths.MasterFile}",
+            $"Log              : {AppPaths.LogFile}",
+            $"Exportações      : {AppPaths.ExportFolder}",
+            string.Empty,
+            "O banco é criptografado (SQLCipher) e só abre com a senha mestra que o protege.",
+            string.Empty,
+            "Backup: o botão \"Fazer backup do banco\" grava uma cópia do arquivo askmybase.db no local escolhido.",
+            string.Empty,
+            "Como recuperar o backup",
+            "1. Feche o AskMyBase por completo.",
+            $"2. Abra a pasta de dados e renomeie o banco atual ({Path.GetFileName(AppPaths.DatabaseFile)}) para guardá-lo como cópia de segurança (ex.: askmybase-atual.db).",
+            $"3. Copie o arquivo de backup para a pasta de dados e renomeie-o para {Path.GetFileName(AppPaths.DatabaseFile)}.",
+            "4. Abra o AskMyBase novamente e informe a senha mestra usada quando o backup foi criado.",
+            string.Empty,
+            "Importante",
+            $"- A chave do banco é derivada da senha mestra junto com o arquivo de senha ({Path.GetFileName(AppPaths.MasterFile)}).",
+            "  Se a senha mestra foi trocada depois do backup, restaure também o arquivo de senha da mesma data; caso contrário o banco restaurado não abre.",
+            "- Ao mover os dados para outro computador, leve junto o arquivo de senha, além do banco.",
+            "- Esqueceu a senha mestra? Sem ela o banco não abre e os dados não podem ser recuperados: não há como recuperar a senha. Guarde-a em local seguro."
+        };
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>Le a quantidade de registros de cada tabela do cofre (roda em segundo plano).</summary>
+    private static List<CountRow> ReadCounts() => new()
+    {
+        new() { Tabela = "Conexões", Registros = Count("Connections").ToString() },
+        new() { Tabela = "Regras", Registros = Count("Rules").ToString() },
+        new() { Tabela = "Perguntas", Registros = Count("Questions").ToString() },
+        new() { Tabela = "Provedores de IA", Registros = Count("AiProviders").ToString() },
+        new() { Tabela = "Catálogo de modelos", Registros = Count("ModelCatalog").ToString() },
+        new() { Tabela = "Execuções de análise", Registros = Count("AnalysisRuns").ToString() }
+    };
 
     private static int Count(string table)
     {
@@ -171,6 +201,99 @@ public partial class AdminForm : KryptonForm
         var (label, mode) = Palettes[cboPalette.SelectedIndex];
         UiTheme.SwitchPalette(mode);
         SetPaletteStatus($"Paleta aplicada: {label}.", UiTheme.Success);
+    }
+
+    // ---------------- Aba Empresa ----------------
+
+    private void LoadCompanyInfo()
+    {
+        var company = AppServices.Current.Company.Load();
+
+        txtCompanyName.Text = company.Name;
+        ShowLogo(company.LogoPath);
+
+        SetCompanyStatus(company.HasLogo
+                ? "Logo e nome configurados para os relatórios em PDF."
+                : "Sem logo definido: o relatório imprime apenas o nome.",
+            UiTheme.Muted);
+    }
+
+    private void ShowLogo(string? path)
+    {
+        var previous = picLogo.Image;
+        picLogo.Image = null;
+        previous?.Dispose();
+
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return;
+
+        try
+        {
+            // Le os bytes para nao manter o arquivo travado em disco.
+            using var stream = new MemoryStream(File.ReadAllBytes(path));
+            picLogo.Image = Image.FromStream(stream);
+        }
+        catch (Exception ex)
+        {
+            SetCompanyStatus("Falha ao carregar o logo: " + ex.Message, UiTheme.Danger);
+        }
+    }
+
+    private void OnPickLogo(object? sender, EventArgs e)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Escolher logo",
+            Filter = "Imagens (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|Todos os arquivos (*.*)|*.*"
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            var stored = AppServices.Current.Company.SaveLogo(dialog.FileName);
+            ShowLogo(stored);
+            SetCompanyStatus("Logo salvo. Clique em Salvar para gravar também o nome.", UiTheme.Success);
+        }
+        catch (Exception ex)
+        {
+            SetCompanyStatus("Falha ao salvar o logo: " + ex.Message, UiTheme.Danger);
+        }
+    }
+
+    private void OnClearLogo(object? sender, EventArgs e)
+    {
+        try
+        {
+            AppServices.Current.Company.ClearLogo();
+            ShowLogo(null);
+            SetCompanyStatus("Logo removido: o relatório imprime apenas o nome.", UiTheme.Success);
+        }
+        catch (Exception ex)
+        {
+            SetCompanyStatus("Falha ao remover o logo: " + ex.Message, UiTheme.Danger);
+        }
+    }
+
+    private void OnSaveCompany(object? sender, EventArgs e)
+    {
+        try
+        {
+            AppServices.Current.Company.SaveName(txtCompanyName.Text);
+            SetCompanyStatus("Nome da empresa salvo.", UiTheme.Success);
+        }
+        catch (Exception ex)
+        {
+            SetCompanyStatus("Falha ao salvar o nome: " + ex.Message, UiTheme.Danger);
+        }
+    }
+
+    private void SetCompanyStatus(string message, Color color)
+    {
+        lblCompanyStatus.Text = message;
+        lblCompanyStatus.Values.Text = message;
+        lblCompanyStatus.StateCommon.ShortText.Color1 = color;
     }
 
     // ---------------- Aba Sobre ----------------

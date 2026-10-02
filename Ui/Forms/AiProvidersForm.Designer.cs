@@ -23,12 +23,15 @@ partial class AiProvidersForm
         hgEditor = new Krypton.Toolkit.KryptonHeaderGroup();
         editorLayout = new TableLayoutPanel();
         lblCurrent = new Krypton.Toolkit.KryptonLabel();
+        lblNameCaption = new Krypton.Toolkit.KryptonLabel();
+        txtName = new Krypton.Toolkit.KryptonTextBox();
         lblModeCaption = new Krypton.Toolkit.KryptonLabel();
         cboMode = new Krypton.Toolkit.KryptonComboBox();
         lblApiKeyCaption = new Krypton.Toolkit.KryptonLabel();
-        pnlApiKeyRow = new FlowLayoutPanel();
+        pnlApiKeyRow = new Panel();
         txtApiKey = new Krypton.Toolkit.KryptonTextBox();
         chkShowKey = new Krypton.Toolkit.KryptonCheckBox();
+        lnkApiKey = new LinkLabel();
         lblBaseUrlCaption = new Krypton.Toolkit.KryptonLabel();
         txtBaseUrl = new Krypton.Toolkit.KryptonTextBox();
         lblModelCaption = new Krypton.Toolkit.KryptonLabel();
@@ -38,17 +41,20 @@ partial class AiProvidersForm
         numMaxTokens = new NumericUpDown();
         lblTemperature = new Krypton.Toolkit.KryptonLabel();
         numTemperature = new NumericUpDown();
+        pnlFlags = new FlowLayoutPanel();
         chkActive = new Krypton.Toolkit.KryptonCheckBox();
+        chkDefault = new Krypton.Toolkit.KryptonCheckBox();
         tabHelp = new TabPage();
         txtHelp = new Krypton.Toolkit.KryptonTextBox();
         pnlActions = new Krypton.Toolkit.KryptonPanel();
         btnReloadModels = new Krypton.Toolkit.KryptonButton();
         btnTest = new Krypton.Toolkit.KryptonButton();
         btnSave = new Krypton.Toolkit.KryptonButton();
+        btnNew = new Krypton.Toolkit.KryptonButton();
+        btnDelete = new Krypton.Toolkit.KryptonButton();
         pnlStatus = new Krypton.Toolkit.KryptonPanel();
         lblStatus = new Krypton.Toolkit.KryptonLabel();
         flowLayoutPanel1 = new FlowLayoutPanel();
-        flowLayoutPanel2 = new FlowLayoutPanel();
         flowLayoutPanel3 = new FlowLayoutPanel();
         tabMain.SuspendLayout();
         tabProvider.SuspendLayout();
@@ -71,6 +77,7 @@ partial class AiProvidersForm
         pnlNumbersRow.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)numMaxTokens).BeginInit();
         ((System.ComponentModel.ISupportInitialize)numTemperature).BeginInit();
+        pnlFlags.SuspendLayout();
         tabHelp.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)pnlActions).BeginInit();
         ((System.ComponentModel.ISupportInitialize)pnlStatus).BeginInit();
@@ -178,29 +185,31 @@ partial class AiProvidersForm
         editorLayout.ColumnCount = 2;
         editorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 149F));
         editorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        editorLayout.Controls.Add(flowLayoutPanel2, 0, 6);
         editorLayout.Controls.Add(lblCurrent, 0, 0);
-        editorLayout.Controls.Add(lblModeCaption, 0, 1);
-        editorLayout.Controls.Add(cboMode, 1, 1);
-        editorLayout.Controls.Add(lblApiKeyCaption, 0, 2);
-        editorLayout.Controls.Add(pnlApiKeyRow, 1, 2);
-        editorLayout.Controls.Add(lblBaseUrlCaption, 0, 3);
-        editorLayout.Controls.Add(txtBaseUrl, 1, 3);
-        editorLayout.Controls.Add(lblModelCaption, 0, 4);
-        editorLayout.Controls.Add(lblMaxTokensCaption, 0, 5);
-        editorLayout.Controls.Add(pnlNumbersRow, 1, 5);
-        editorLayout.Controls.Add(chkActive, 1, 6);
-        editorLayout.Controls.Add(flowLayoutPanel1, 1, 7);
-        editorLayout.Controls.Add(flowLayoutPanel3, 1, 4);
+        editorLayout.Controls.Add(lblNameCaption, 0, 1);
+        editorLayout.Controls.Add(txtName, 1, 1);
+        editorLayout.Controls.Add(lblModeCaption, 0, 2);
+        editorLayout.Controls.Add(cboMode, 1, 2);
+        editorLayout.Controls.Add(lblApiKeyCaption, 0, 3);
+        editorLayout.Controls.Add(pnlApiKeyRow, 1, 3);
+        editorLayout.Controls.Add(lblBaseUrlCaption, 0, 4);
+        editorLayout.Controls.Add(txtBaseUrl, 1, 4);
+        editorLayout.Controls.Add(lblModelCaption, 0, 5);
+        editorLayout.Controls.Add(flowLayoutPanel3, 1, 5);
+        editorLayout.Controls.Add(lblMaxTokensCaption, 0, 6);
+        editorLayout.Controls.Add(pnlNumbersRow, 1, 6);
+        editorLayout.Controls.Add(pnlFlags, 1, 7);
+        editorLayout.Controls.Add(flowLayoutPanel1, 1, 8);
         editorLayout.Dock = DockStyle.Fill;
         editorLayout.Location = new Point(0, 0);
         editorLayout.Margin = new Padding(3, 4, 3, 4);
         editorLayout.Name = "editorLayout";
         editorLayout.Padding = new Padding(9, 5, 9, 5);
-        editorLayout.RowCount = 9;
+        editorLayout.RowCount = 10;
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 45F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
+        editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 62F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
@@ -225,53 +234,75 @@ partial class AiProvidersForm
         lblCurrent.TabIndex = 0;
         lblCurrent.Values.Text = "Selecione um provedor na lista.";
         // 
+        // lblNameCaption
+        // 
+        lblNameCaption.AutoSize = false;
+        lblNameCaption.Dock = DockStyle.Fill;
+        lblNameCaption.Location = new Point(12, 54);
+        lblNameCaption.Margin = new Padding(3, 4, 3, 4);
+        lblNameCaption.Name = "lblNameCaption";
+        lblNameCaption.Size = new Size(143, 35);
+        lblNameCaption.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
+        lblNameCaption.StateCommon.ShortText.TextV = Krypton.Toolkit.PaletteRelativeAlign.Center;
+        lblNameCaption.TabIndex = 1;
+        lblNameCaption.Values.Text = "Nome";
+        // 
+        // txtName
+        // 
+        txtName.Dock = DockStyle.Fill;
+        txtName.Location = new Point(161, 54);
+        txtName.Margin = new Padding(3, 4, 3, 4);
+        txtName.Name = "txtName";
+        txtName.Size = new Size(530, 27);
+        txtName.TabIndex = 2;
+        // 
         // lblModeCaption
         // 
         lblModeCaption.AutoSize = false;
         lblModeCaption.Dock = DockStyle.Fill;
-        lblModeCaption.Location = new Point(12, 54);
+        lblModeCaption.Location = new Point(12, 97);
         lblModeCaption.Margin = new Padding(3, 4, 3, 4);
         lblModeCaption.Name = "lblModeCaption";
         lblModeCaption.Size = new Size(143, 35);
         lblModeCaption.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
         lblModeCaption.StateCommon.ShortText.TextV = Krypton.Toolkit.PaletteRelativeAlign.Center;
-        lblModeCaption.TabIndex = 1;
+        lblModeCaption.TabIndex = 3;
         lblModeCaption.Values.Text = "Modo de uso";
         // 
         // cboMode
         // 
         cboMode.Dock = DockStyle.Fill;
         cboMode.DropDownStyle = ComboBoxStyle.DropDownList;
-        cboMode.Location = new Point(161, 54);
+        cboMode.Location = new Point(161, 97);
         cboMode.Margin = new Padding(3, 4, 3, 4);
         cboMode.Name = "cboMode";
         cboMode.Size = new Size(530, 35);
-        cboMode.TabIndex = 2;
+        cboMode.TabIndex = 4;
         // 
         // lblApiKeyCaption
         // 
         lblApiKeyCaption.AutoSize = false;
         lblApiKeyCaption.Dock = DockStyle.Fill;
-        lblApiKeyCaption.Location = new Point(12, 97);
+        lblApiKeyCaption.Location = new Point(12, 140);
         lblApiKeyCaption.Margin = new Padding(3, 4, 3, 4);
         lblApiKeyCaption.Name = "lblApiKeyCaption";
         lblApiKeyCaption.Size = new Size(143, 35);
         lblApiKeyCaption.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
         lblApiKeyCaption.StateCommon.ShortText.TextV = Krypton.Toolkit.PaletteRelativeAlign.Center;
-        lblApiKeyCaption.TabIndex = 3;
+        lblApiKeyCaption.TabIndex = 5;
         lblApiKeyCaption.Values.Text = "API key";
         // 
         // pnlApiKeyRow
         // 
         pnlApiKeyRow.Controls.Add(txtApiKey);
         pnlApiKeyRow.Controls.Add(chkShowKey);
+        pnlApiKeyRow.Controls.Add(lnkApiKey);
         pnlApiKeyRow.Dock = DockStyle.Fill;
-        pnlApiKeyRow.Location = new Point(161, 97);
+        pnlApiKeyRow.Location = new Point(161, 140);
         pnlApiKeyRow.Margin = new Padding(3, 4, 3, 4);
         pnlApiKeyRow.Name = "pnlApiKeyRow";
-        pnlApiKeyRow.Size = new Size(530, 35);
-        pnlApiKeyRow.TabIndex = 4;
-        pnlApiKeyRow.WrapContents = false;
+        pnlApiKeyRow.Size = new Size(530, 54);
+        pnlApiKeyRow.TabIndex = 6;
         // 
         // txtApiKey
         // 
@@ -292,39 +323,51 @@ partial class AiProvidersForm
         chkShowKey.TabIndex = 1;
         chkShowKey.Values.Text = "Mostrar chave";
         // 
+        // lnkApiKey
+        // 
+        lnkApiKey.AutoSize = true;
+        lnkApiKey.Location = new Point(0, 33);
+        lnkApiKey.Margin = new Padding(0);
+        lnkApiKey.Name = "lnkApiKey";
+        lnkApiKey.Size = new Size(230, 20);
+        lnkApiKey.TabIndex = 2;
+        lnkApiKey.TabStop = true;
+        lnkApiKey.Text = "Como obter uma API key";
+        lnkApiKey.LinkClicked += OnOpenApiKeyPage;
+        // 
         // lblBaseUrlCaption
         // 
         lblBaseUrlCaption.AutoSize = false;
         lblBaseUrlCaption.Dock = DockStyle.Fill;
-        lblBaseUrlCaption.Location = new Point(12, 140);
+        lblBaseUrlCaption.Location = new Point(12, 202);
         lblBaseUrlCaption.Margin = new Padding(3, 4, 3, 4);
         lblBaseUrlCaption.Name = "lblBaseUrlCaption";
         lblBaseUrlCaption.Size = new Size(143, 35);
         lblBaseUrlCaption.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
         lblBaseUrlCaption.StateCommon.ShortText.TextV = Krypton.Toolkit.PaletteRelativeAlign.Center;
-        lblBaseUrlCaption.TabIndex = 5;
+        lblBaseUrlCaption.TabIndex = 7;
         lblBaseUrlCaption.Values.Text = "Endereço base";
         // 
         // txtBaseUrl
         // 
         txtBaseUrl.Dock = DockStyle.Fill;
-        txtBaseUrl.Location = new Point(161, 140);
+        txtBaseUrl.Location = new Point(161, 202);
         txtBaseUrl.Margin = new Padding(3, 4, 3, 4);
         txtBaseUrl.Name = "txtBaseUrl";
         txtBaseUrl.Size = new Size(530, 27);
-        txtBaseUrl.TabIndex = 6;
+        txtBaseUrl.TabIndex = 8;
         // 
         // lblModelCaption
         // 
         lblModelCaption.AutoSize = false;
         lblModelCaption.Dock = DockStyle.Fill;
-        lblModelCaption.Location = new Point(12, 183);
+        lblModelCaption.Location = new Point(12, 245);
         lblModelCaption.Margin = new Padding(3, 4, 3, 4);
         lblModelCaption.Name = "lblModelCaption";
         lblModelCaption.Size = new Size(143, 35);
         lblModelCaption.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
         lblModelCaption.StateCommon.ShortText.TextV = Krypton.Toolkit.PaletteRelativeAlign.Center;
-        lblModelCaption.TabIndex = 7;
+        lblModelCaption.TabIndex = 9;
         lblModelCaption.Values.Text = "Modelo padrão";
         // 
         // cboModel
@@ -333,19 +376,19 @@ partial class AiProvidersForm
         cboModel.Margin = new Padding(3, 4, 3, 4);
         cboModel.Name = "cboModel";
         cboModel.Size = new Size(366, 26);
-        cboModel.TabIndex = 8;
+        cboModel.TabIndex = 0;
         // 
         // lblMaxTokensCaption
         // 
         lblMaxTokensCaption.AutoSize = false;
         lblMaxTokensCaption.Dock = DockStyle.Fill;
-        lblMaxTokensCaption.Location = new Point(12, 226);
+        lblMaxTokensCaption.Location = new Point(12, 288);
         lblMaxTokensCaption.Margin = new Padding(3, 4, 3, 4);
         lblMaxTokensCaption.Name = "lblMaxTokensCaption";
         lblMaxTokensCaption.Size = new Size(143, 35);
         lblMaxTokensCaption.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
         lblMaxTokensCaption.StateCommon.ShortText.TextV = Krypton.Toolkit.PaletteRelativeAlign.Center;
-        lblMaxTokensCaption.TabIndex = 9;
+        lblMaxTokensCaption.TabIndex = 11;
         lblMaxTokensCaption.Values.Text = "Máx. tokens";
         // 
         // pnlNumbersRow
@@ -354,11 +397,11 @@ partial class AiProvidersForm
         pnlNumbersRow.Controls.Add(lblTemperature);
         pnlNumbersRow.Controls.Add(numTemperature);
         pnlNumbersRow.Dock = DockStyle.Fill;
-        pnlNumbersRow.Location = new Point(161, 226);
+        pnlNumbersRow.Location = new Point(161, 288);
         pnlNumbersRow.Margin = new Padding(3, 4, 3, 4);
         pnlNumbersRow.Name = "pnlNumbersRow";
         pnlNumbersRow.Size = new Size(530, 35);
-        pnlNumbersRow.TabIndex = 10;
+        pnlNumbersRow.TabIndex = 12;
         pnlNumbersRow.WrapContents = false;
         // 
         // numMaxTokens
@@ -395,18 +438,39 @@ partial class AiProvidersForm
         numTemperature.Size = new Size(103, 27);
         numTemperature.TabIndex = 2;
         // 
+        // pnlFlags
+        // 
+        pnlFlags.Controls.Add(chkActive);
+        pnlFlags.Controls.Add(chkDefault);
+        pnlFlags.Dock = DockStyle.Fill;
+        pnlFlags.Location = new Point(161, 331);
+        pnlFlags.Margin = new Padding(3, 4, 3, 4);
+        pnlFlags.Name = "pnlFlags";
+        pnlFlags.Size = new Size(530, 35);
+        pnlFlags.TabIndex = 13;
+        pnlFlags.WrapContents = false;
+        // 
         // chkActive
         // 
         chkActive.Checked = true;
         chkActive.CheckState = CheckState.Checked;
-        chkActive.Dock = DockStyle.Fill;
-        chkActive.Location = new Point(161, 269);
-        chkActive.Margin = new Padding(3, 4, 3, 4);
+        chkActive.Location = new Point(3, 4);
+        chkActive.Margin = new Padding(3, 4, 27, 4);
         chkActive.Name = "chkActive";
-        chkActive.Size = new Size(530, 35);
+        chkActive.Size = new Size(151, 24);
         chkActive.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
-        chkActive.TabIndex = 11;
+        chkActive.TabIndex = 0;
         chkActive.Values.Text = "Provedor ativo";
+        // 
+        // chkDefault
+        // 
+        chkDefault.Location = new Point(184, 4);
+        chkDefault.Margin = new Padding(3, 4, 3, 4);
+        chkDefault.Name = "chkDefault";
+        chkDefault.Size = new Size(300, 24);
+        chkDefault.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
+        chkDefault.TabIndex = 1;
+        chkDefault.Values.Text = "Padrão das telas (provedor e modelo)";
         // 
         // tabHelp
         // 
@@ -441,6 +505,17 @@ partial class AiProvidersForm
         pnlActions.Size = new Size(1166, 838);
         pnlActions.TabIndex = 2;
         // 
+        // btnSave
+        // 
+        btnSave.Location = new Point(3, 4);
+        btnSave.Margin = new Padding(3, 4, 3, 4);
+        btnSave.Name = "btnSave";
+        btnSave.Size = new Size(92, 40);
+        btnSave.TabIndex = 0;
+        btnSave.Values.DropDownArrowColor = Color.Empty;
+        btnSave.Values.Text = "Salvar";
+        btnSave.Click += OnSave;
+        // 
         // btnReloadModels
         // 
         btnReloadModels.Location = new Point(375, 4);
@@ -457,22 +532,33 @@ partial class AiProvidersForm
         btnTest.Location = new Point(146, 4);
         btnTest.Margin = new Padding(3, 4, 3, 4);
         btnTest.Name = "btnTest";
-        btnTest.Size = new Size(183, 40);
+        btnTest.Size = new Size(148, 40);
         btnTest.TabIndex = 1;
         btnTest.Values.DropDownArrowColor = Color.Empty;
         btnTest.Values.Text = "Testar chamada";
         btnTest.Click += OnTest;
         // 
-        // btnSave
+        // btnNew
         // 
-        btnSave.Location = new Point(3, 4);
-        btnSave.Margin = new Padding(3, 4, 3, 4);
-        btnSave.Name = "btnSave";
-        btnSave.Size = new Size(137, 40);
-        btnSave.TabIndex = 0;
-        btnSave.Values.DropDownArrowColor = Color.Empty;
-        btnSave.Values.Text = "Salvar";
-        btnSave.Click += OnSave;
+        btnNew.Location = new Point(335, 4);
+        btnNew.Margin = new Padding(3, 4, 3, 4);
+        btnNew.Name = "btnNew";
+        btnNew.Size = new Size(126, 40);
+        btnNew.TabIndex = 2;
+        btnNew.Values.DropDownArrowColor = Color.Empty;
+        btnNew.Values.Text = "Novo provedor";
+        btnNew.Click += OnNewProvider;
+        // 
+        // btnDelete
+        // 
+        btnDelete.Location = new Point(478, 4);
+        btnDelete.Margin = new Padding(3, 4, 3, 4);
+        btnDelete.Name = "btnDelete";
+        btnDelete.Size = new Size(130, 40);
+        btnDelete.TabIndex = 3;
+        btnDelete.Values.DropDownArrowColor = Color.Empty;
+        btnDelete.Values.Text = "Excluir provedor";
+        btnDelete.Click += OnDeleteProvider;
         // 
         // pnlStatus
         // 
@@ -502,32 +588,25 @@ partial class AiProvidersForm
         // 
         flowLayoutPanel1.Controls.Add(btnSave);
         flowLayoutPanel1.Controls.Add(btnTest);
-        flowLayoutPanel1.Location = new Point(161, 312);
+        flowLayoutPanel1.Controls.Add(btnNew);
+        flowLayoutPanel1.Controls.Add(btnDelete);
+        flowLayoutPanel1.Location = new Point(161, 365);
         flowLayoutPanel1.Margin = new Padding(3, 4, 3, 4);
         flowLayoutPanel1.Name = "flowLayoutPanel1";
         flowLayoutPanel1.Size = new Size(530, 60);
-        flowLayoutPanel1.TabIndex = 12;
+        flowLayoutPanel1.TabIndex = 14;
         flowLayoutPanel1.WrapContents = false;
-        // 
-        // flowLayoutPanel2
-        // 
-        flowLayoutPanel2.Location = new Point(12, 269);
-        flowLayoutPanel2.Margin = new Padding(3, 4, 3, 4);
-        flowLayoutPanel2.Name = "flowLayoutPanel2";
-        flowLayoutPanel2.Size = new Size(143, 35);
-        flowLayoutPanel2.TabIndex = 13;
-        flowLayoutPanel2.WrapContents = false;
         // 
         // flowLayoutPanel3
         // 
         flowLayoutPanel3.Controls.Add(cboModel);
         flowLayoutPanel3.Controls.Add(btnReloadModels);
         flowLayoutPanel3.Dock = DockStyle.Fill;
-        flowLayoutPanel3.Location = new Point(161, 183);
+        flowLayoutPanel3.Location = new Point(161, 245);
         flowLayoutPanel3.Margin = new Padding(3, 4, 3, 4);
         flowLayoutPanel3.Name = "flowLayoutPanel3";
         flowLayoutPanel3.Size = new Size(530, 35);
-        flowLayoutPanel3.TabIndex = 14;
+        flowLayoutPanel3.TabIndex = 10;
         flowLayoutPanel3.WrapContents = false;
         // 
         // AiProvidersForm
@@ -574,6 +653,7 @@ partial class AiProvidersForm
         ((System.ComponentModel.ISupportInitialize)pnlActions).EndInit();
         ((System.ComponentModel.ISupportInitialize)pnlStatus).EndInit();
         pnlStatus.ResumeLayout(false);
+        pnlFlags.ResumeLayout(false);
         flowLayoutPanel1.ResumeLayout(false);
         flowLayoutPanel3.ResumeLayout(false);
         ResumeLayout(false);
@@ -598,12 +678,15 @@ partial class AiProvidersForm
     private Krypton.Toolkit.KryptonHeaderGroup hgEditor;
     private System.Windows.Forms.TableLayoutPanel editorLayout;
     private Krypton.Toolkit.KryptonLabel lblCurrent;
+    private Krypton.Toolkit.KryptonLabel lblNameCaption;
+    private Krypton.Toolkit.KryptonTextBox txtName;
     private Krypton.Toolkit.KryptonLabel lblModeCaption;
     private Krypton.Toolkit.KryptonComboBox cboMode;
     private Krypton.Toolkit.KryptonLabel lblApiKeyCaption;
-    private System.Windows.Forms.FlowLayoutPanel pnlApiKeyRow;
+    private System.Windows.Forms.Panel pnlApiKeyRow;
     private Krypton.Toolkit.KryptonTextBox txtApiKey;
     private Krypton.Toolkit.KryptonCheckBox chkShowKey;
+    private System.Windows.Forms.LinkLabel lnkApiKey;
     private Krypton.Toolkit.KryptonLabel lblBaseUrlCaption;
     private Krypton.Toolkit.KryptonTextBox txtBaseUrl;
     private Krypton.Toolkit.KryptonLabel lblModelCaption;
@@ -614,10 +697,13 @@ partial class AiProvidersForm
     private System.Windows.Forms.NumericUpDown numMaxTokens;
     private Krypton.Toolkit.KryptonLabel lblTemperature;
     private System.Windows.Forms.NumericUpDown numTemperature;
+    private System.Windows.Forms.FlowLayoutPanel pnlFlags;
     private Krypton.Toolkit.KryptonCheckBox chkActive;
+    private Krypton.Toolkit.KryptonCheckBox chkDefault;
     private Krypton.Toolkit.KryptonPanel pnlStatus;
     private Krypton.Toolkit.KryptonLabel lblStatus;
     private FlowLayoutPanel flowLayoutPanel1;
-    private FlowLayoutPanel flowLayoutPanel2;
     private FlowLayoutPanel flowLayoutPanel3;
+    private Krypton.Toolkit.KryptonButton btnNew;
+    private Krypton.Toolkit.KryptonButton btnDelete;
 }

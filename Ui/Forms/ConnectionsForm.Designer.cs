@@ -42,7 +42,7 @@ partial class ConnectionsForm
         lblNameValue = new Krypton.Toolkit.KryptonLabel();
         lblNameCaption = new Krypton.Toolkit.KryptonLabel();
         tabAbout = new TabPage();
-        txtAbout = new Krypton.Toolkit.KryptonTextBox();
+        txtAbout = new System.Windows.Forms.RichTextBox();
         pnlActions = new Krypton.Toolkit.KryptonPanel();
         btnTest = new Krypton.Toolkit.KryptonButton();
         btnDelete = new Krypton.Toolkit.KryptonButton();
@@ -145,7 +145,6 @@ partial class ConnectionsForm
         lstConnections.Size = new Size(338, 679);
         lstConnections.TabIndex = 2;
         lstConnections.SelectedIndexChanged += OnSelectionChanged;
-        lstConnections.DoubleClick += OnListDoubleClick;
         // 
         // txtFilter
         // 
@@ -394,15 +393,19 @@ partial class ConnectionsForm
         // 
         // txtAbout
         // 
+        txtAbout.BackColor = SystemColors.Window;
+        txtAbout.BorderStyle = BorderStyle.None;
+        txtAbout.DetectUrls = true;
         txtAbout.Dock = DockStyle.Fill;
+        txtAbout.Font = new Font("Segoe UI", 9.5F);
         txtAbout.Location = new Point(9, 11);
         txtAbout.Margin = new Padding(3, 4, 3, 4);
-        txtAbout.Multiline = true;
         txtAbout.Name = "txtAbout";
         txtAbout.ReadOnly = true;
-        txtAbout.ScrollBars = ScrollBars.Vertical;
+        txtAbout.ScrollBars = RichTextBoxScrollBars.Vertical;
         txtAbout.Size = new Size(909, 682);
         txtAbout.TabIndex = 0;
+        txtAbout.LinkClicked += new LinkClickedEventHandler(this.OnAboutLink);
         // 
         // pnlActions
         // 
@@ -534,7 +537,7 @@ partial class ConnectionsForm
     private Krypton.Toolkit.KryptonButton btnOpenRules;
     private Krypton.Toolkit.KryptonButton btnOpenQuestions;
     private Krypton.Toolkit.KryptonButton btnSchema;
-    private Krypton.Toolkit.KryptonTextBox txtAbout;
+    private System.Windows.Forms.RichTextBox txtAbout;
     private Krypton.Toolkit.KryptonPanel pnlActions;
     private Krypton.Toolkit.KryptonButton btnNew;
     private Krypton.Toolkit.KryptonButton btnEdit;

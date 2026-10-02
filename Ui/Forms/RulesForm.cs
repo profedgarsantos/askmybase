@@ -12,7 +12,7 @@ namespace AskMyBase.Ui.Forms;
 /// (geradas da estrutura do banco e do código-fonte) e as regras escritas pelo
 /// usuário que a IA deve seguir nas análises desta conexão.
 /// </summary>
-public partial class RulesForm : KryptonForm
+public partial class RulesForm : AppForm
 {
     /// <summary>Limite de regras pedidas a IA a cada geracao.</summary>
     private const int MaxRules = 25;
@@ -34,6 +34,15 @@ public partial class RulesForm : KryptonForm
     private AnalysisRule? _currentRule;
     private bool _loading;
 
+    private bool IsNoSql => DatabaseKindInfo.IsNoSql(_connection.Kind);
+    private string ScopeCaption => IsNoSql ? "Coleção" : "Tabela";
+
+    /// <summary>Escopo da regra no vocabulario do tipo do banco (tabela ou colecao).</summary>
+    private string ScopeOf(AnalysisRule rule)
+        => string.IsNullOrWhiteSpace(rule.TableName)
+            ? "Todo o banco"
+            : $"{ScopeCaption}: {rule.TableName}";
+
     public RulesForm(ConnectionProfile connection)
     {
         _connection = connection ?? throw new ArgumentNullException(nameof(connection));
@@ -49,11 +58,14 @@ public partial class RulesForm : KryptonForm
         cmbRuleType.Items.Add("Configurada (técnica)");
         cmbRuleType.Items.Add("Do usuário (negócio)");
 
+        lblRuleTable.Values.Text = ScopeCaption;
+
         txtHelp.Text =
             "Regras técnicas x regras do usuário\r\n\r\n" +
-            "Regras técnicas (geradas): criadas pela IA a partir do resumo da estrutura do banco " +
-            "(tabelas, colunas, chaves e relacionamentos) e do código-fonte do projeto, quando a " +
-            "pasta é informada. Elas descrevem o que existe e como as partes se relacionam.\r\n\r\n" +
+            "Regras técnicas (geradas): criadas pela IA a partir do resumo da estrutura do banco "
+            + (IsNoSql ? "(coleções e campos)" : "(tabelas, colunas, chaves e relacionamentos)")
+            + " e do código-fonte do projeto, quando a pasta é informada. Elas descrevem o que existe "
+            + "e como as partes se relacionam.\r\n\r\n" +
             "Regras do usuário: escritas à mão por você. Descrevem regras de negócio e orientações " +
             "que a IA deve seguir nas análises desta conexão.\r\n\r\n" +
             "Apenas as regras ativas entram no prompt enviado à IA. Use Ativar/Desativar para " +
@@ -86,7 +98,13 @@ public partial class RulesForm : KryptonForm
                 cboProvider.Items.Add(provider.Display + " — " + provider.ModeDisplay);
 
             if (cboProvider.Items.Count > 0)
-                cboProvider.SelectedIndex = 0;
+            {
+                // Seleciona o provedor padrao definido na tela de Inteligencia Artificial.
+                var index = AppServices.Current.Providers.IndexOfDefault(_providers);
+                cboProvider.SelectedIndex = index >= 0 ? index : 0;
+            }
+            else
+                Notify("Cadastre e teste uma IA na tela de Inteligência Artificial.", UiTheme.Danger);
         }
         catch (Exception ex)
         {
@@ -111,7 +129,7 @@ public partial class RulesForm : KryptonForm
             {
                 Id = r.Id,
                 Nome = r.Name,
-                Tabela = r.ScopeDisplay,
+                Tabela = ScopeOf(r),
                 Tipo = r.RuleType == RuleType.Configured ? "Configurada" : "Do usuário",
                 Origem = r.OriginDisplay,
                 Ativa = r.IsEnabled,
@@ -373,6 +391,10 @@ public partial class RulesForm : KryptonForm
         SetBusy(true);
         UiTheme.BeginWait(this, $"{provider.Display} preparando a geração das regras...");
 
+        // Respeita o modelo padrao definido na tela de Inteligencia Artificial quando
+        // este for o provedor padrao das telas.
+        var model = AppServices.Current.Providers.ModelFor(provider);
+
         try
         {
             string? digest = null;
@@ -398,12 +420,30 @@ public partial class RulesForm : KryptonForm
             }
 
             var result = await AppServices.Current.RuleGenerator.GenerateFromAnalysisAsync(
-                provider, _connection.SchemaSummary, digest, _connection.Id, null, MaxRules);
+                provider, _connection.SchemaSummary, digest, _connection.Id, model, MaxRules);
+
+            // Com a pasta informada, gera tambem um conjunto proprio de regras do
+            // codigo-fonte (rotuladas "Codigo-fonte"), alem das da estrutura.
+            RuleImportResult? sourceResult = null;
+
+            if (digest is not null)
+            {
+                Notify($"{provider.Display} extraindo as regras do código-fonte...", UiTheme.Muted);
+
+                sourceResult = await AppServices.Current.RuleGenerator.GenerateFromSourceCodeAsync(
+                    provider, digest, _connection.Id, model, MaxRules);
+            }
 
             Reload();
 
-            Notify(result.Ok ? result.Message : "Falha ao gerar as regras: " + result.Message,
-                result.Ok ? UiTheme.Success : UiTheme.Danger);
+            var ok = result.Ok || (sourceResult?.Ok ?? false);
+            var message = result.Ok ? result.Message : "Estrutura: " + result.Message;
+
+            if (sourceResult is not null)
+                message += " " + (sourceResult.Ok ? sourceResult.Message : "Código-fonte: " + sourceResult.Message);
+
+            Notify(ok ? message : "Falha ao gerar as regras: " + message,
+                ok ? UiTheme.Success : UiTheme.Danger);
         }
         catch (Exception ex)
         {
@@ -465,12 +505,12 @@ public partial class RulesForm : KryptonForm
         try
         {
             var csv = new StringBuilder();
-            csv.AppendLine("Nome;Escopo;Tabela;Tipo;Origem;Ativa;Instrucao");
+            csv.AppendLine("Nome;Escopo;" + ScopeCaption + ";Tipo;Origem;Ativa;Instrucao");
 
             foreach (var rule in _rules)
             {
                 csv.AppendLine(string.Join(';',
-                    Quote(rule.Name), Quote(rule.ScopeDisplay), Quote(rule.TableName),
+                    Quote(rule.Name), Quote(ScopeOf(rule)), Quote(rule.TableName),
                     rule.RuleType, rule.OriginDisplay, rule.IsEnabled ? "sim" : "nao",
                     Quote(rule.Prompt)));
             }

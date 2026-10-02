@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AskMyBase.Models;
 using AskMyBase.Services;
 using AskMyBase.Services.Ai;
@@ -11,7 +12,7 @@ namespace AskMyBase.Ui.Forms;
 /// a esquerda, editor em abas (Provedor / Ajuda) a direita e os botoes de acao
 /// embaixo.
 /// </summary>
-public partial class AiProvidersForm : KryptonForm
+public partial class AiProvidersForm : AppForm
 {
     /// <summary>Quantidade de modelos recentes trazidos pelo botao "Atualizar modelos".</summary>
     private const int RecentModels = 15;
@@ -21,6 +22,7 @@ public partial class AiProvidersForm : KryptonForm
         public long Id { get; set; }
         public string Provedor { get; set; } = string.Empty;
         public string Modo { get; set; } = string.Empty;
+        public bool Padrao { get; set; }
         public string Chave { get; set; } = string.Empty;
         public string Teste { get; set; } = string.Empty;
         public bool Ativo { get; set; }
@@ -47,20 +49,25 @@ public partial class AiProvidersForm : KryptonForm
 
         txtHelp.Text =
             "Provedores de IA\r\n\r\n" +
-            "O AskMyBase usa três provedores de IA: Claude Code, ChatGPT e DeepSeek. Selecione um " +
-            "provedor na lista à esquerda para editar suas configurações.\r\n\r\n" +
+            "O AskMyBase já vem com três provedores: Claude Code, ChatGPT e DeepSeek. Além deles, use " +
+            "\"Novo provedor\" para cadastrar outros serviços compatíveis com a API da OpenAI " +
+            "(informe o nome, o endereço base e a API key).\r\n\r\n" +
             "Modo de uso:\r\n" +
             "• API (HTTP): chama o serviço pela internet usando a API key informada.\r\n" +
-            "• CLI (claude instalado): usa o executável do Claude instalado na máquina, sem API key.\r\n\r\n" +
+            "• CLI (claude instalado): usa o executável do Claude instalado na máquina, sem API key. " +
+            "Disponível apenas para o Claude Code.\r\n\r\n" +
             "API key: fica gravada no banco local criptografado (SQLCipher), protegido pela senha " +
             "mestra. Use \"Mostrar chave\" apenas para conferir o valor digitado.\r\n\r\n" +
             "Endereço base, modelo padrão, máximo de tokens e temperatura são enviados nas chamadas. " +
             "\"Atualizar modelos\" consulta a API do provedor selecionado e recarrega a lista com os " +
             "15 modelos mais recentes. \"Testar chamada\" faz uma chamada curta para confirmar " +
             "que a configuração está funcionando.\r\n\r\n" +
+            "Marque \"Padrão das telas\" para que este provedor e o modelo escolhido sejam " +
+            "selecionados automaticamente nas telas de Estrutura, Perguntas e Código-fonte.\r\n\r\n" +
             "Apenas provedores ativos com a chamada de teste aprovada aparecem como opção nas telas " +
             "de análise. No modo API a chave também precisa estar cadastrada; no modo CLI não é " +
-            "necessária chave.";
+            "necessária chave. Os provedores personalizados podem ser excluídos pelo botão " +
+            "\"Excluir provedor\".";
 
         RefreshData();
     }
@@ -72,6 +79,7 @@ public partial class AiProvidersForm : KryptonForm
         try
         {
             _items = AppServices.Current.Providers.GetAll();
+            var defaultId = AppServices.Current.Providers.GetDefaultProviderId();
 
             _loading = true;
             gridProviders.DataSource = _items.Select(p => new ProviderRow
@@ -79,6 +87,7 @@ public partial class AiProvidersForm : KryptonForm
                 Id = p.Id,
                 Provedor = p.Display,
                 Modo = p.ModeDisplay,
+                Padrao = defaultId == p.Id,
                 Chave = p.KeyStatus,
                 Teste = p.TestDisplay,
                 Ativo = p.IsActive
@@ -86,7 +95,10 @@ public partial class AiProvidersForm : KryptonForm
             _loading = false;
 
             if (_items.Count > 0)
-                SelectProvider(_items[0].Id);
+            {
+                var index = AppServices.Current.Providers.IndexOfDefault(_items);
+                SelectProvider(_items[index >= 0 ? index : 0].Id);
+            }
 
             SetStatus("As chaves ficam no banco local criptografado (SQLCipher) protegido pela senha mestra.", UiTheme.Muted);
         }
@@ -135,12 +147,21 @@ public partial class AiProvidersForm : KryptonForm
 
         _current = config;
         lblCurrent.Values.Text = config.Display + " — " + (config.IsActive ? "ativo" : "inativo");
+        txtName.Text = config.Display;
+        txtName.ReadOnly = config.Kind != AiProviderKind.Custom;
         cboMode.SelectedIndex = config.Mode == AiInvocationMode.Cli ? 1 : 0;
+        cboMode.Enabled = config.Kind != AiProviderKind.Custom;
         txtApiKey.Text = config.ApiKey;
+
+        var keyPage = ApiKeyPageUrl(config.Kind);
+        lnkApiKey.Text = ApiKeyPageLabel(config.Kind);
+        lnkApiKey.Visible = !string.IsNullOrWhiteSpace(keyPage);
+
         txtBaseUrl.Text = config.BaseUrl;
         numMaxTokens.Value = Math.Clamp(config.MaxTokens, 256, 200000);
         numTemperature.Value = (decimal)Math.Clamp(config.Temperature, 0, 2);
         chkActive.Checked = config.IsActive;
+        chkDefault.Checked = AppServices.Current.Providers.GetDefaultProviderId() == config.Id;
 
         LoadModelOptions();
     }
@@ -163,7 +184,7 @@ public partial class AiProvidersForm : KryptonForm
         try
         {
             var models = AppServices.Current.Catalog
-                .ForProvider(config.Kind)
+                .ForProvider(config)
                 .Select(m => m.ModelId)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(m => m, StringComparer.OrdinalIgnoreCase)
@@ -194,7 +215,24 @@ public partial class AiProvidersForm : KryptonForm
             return null;
         }
 
-        config.Mode = cboMode.SelectedIndex == 1 ? AiInvocationMode.Cli : AiInvocationMode.Api;
+        if (config.Kind == AiProviderKind.Custom)
+        {
+            var name = txtName.Text.Trim();
+
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                UiTheme.Warn(this, "Informe o nome do provedor personalizado.");
+                return null;
+            }
+
+            config.DisplayName = name;
+            config.Mode = AiInvocationMode.Api;
+        }
+        else
+        {
+            config.Mode = cboMode.SelectedIndex == 1 ? AiInvocationMode.Cli : AiInvocationMode.Api;
+        }
+
         config.ApiKey = txtApiKey.Text.Trim();
         config.BaseUrl = txtBaseUrl.Text.Trim();
         config.DefaultModel = cboModel.Text.Trim();
@@ -214,7 +252,14 @@ public partial class AiProvidersForm : KryptonForm
 
         try
         {
-            AppServices.Current.Providers.Save(config);
+            var providers = AppServices.Current.Providers;
+            providers.Save(config);
+
+            if (chkDefault.Checked)
+                providers.SetDefault(config.Id, config.DefaultModel);
+            else if (providers.GetDefaultProviderId() == config.Id)
+                providers.SetDefault(null, string.Empty);
+
             RefreshData();
             SelectProvider(config.Id);
             SetStatus($"{config.Display} salvo. Chave: {config.KeyStatus}.", UiTheme.Success);
@@ -222,6 +267,70 @@ public partial class AiProvidersForm : KryptonForm
         catch (Exception ex)
         {
             SetStatus("Falha ao salvar: " + ex.Message, UiTheme.Danger);
+        }
+    }
+
+    /// <summary>Cadastra um provedor personalizado (API compativel com a OpenAI).</summary>
+    private void OnNewProvider(object? sender, EventArgs e)
+    {
+        try
+        {
+            var id = AppServices.Current.Providers.Insert(new AiProviderConfig
+            {
+                Kind = AiProviderKind.Custom,
+                DisplayName = "Novo provedor",
+                Mode = AiInvocationMode.Api,
+                MaxTokens = 4096,
+                Temperature = 0.2,
+                IsActive = true
+            });
+
+            RefreshData();
+            SelectProvider(id);
+
+            txtName.Focus();
+            txtName.SelectAll();
+
+            SetStatus("Provedor personalizado criado: informe o nome, o endereço base e a API key, " +
+                      "e clique em \"Atualizar modelos\".", UiTheme.Muted);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Falha ao criar o provedor: " + ex.Message, UiTheme.Danger);
+        }
+    }
+
+    /// <summary>Exclui um provedor personalizado (os embutidos apenas podem ser desativados).</summary>
+    private void OnDeleteProvider(object? sender, EventArgs e)
+    {
+        var config = _current;
+
+        if (config is null)
+        {
+            UiTheme.Warn(this, "Selecione um provedor na lista.");
+            return;
+        }
+
+        if (config.Kind != AiProviderKind.Custom)
+        {
+            UiTheme.Warn(this, $"{config.Display} é um provedor do aplicativo e não pode ser excluído. " +
+                               "Desmarque \"Provedor ativo\" para deixar de usá-lo.");
+            return;
+        }
+
+        if (!UiTheme.Confirm(this, $"Excluir o provedor '{config.Display}' e a chave cadastrada?"))
+            return;
+
+        try
+        {
+            AppServices.Current.Providers.Delete(config.Id);
+            _current = null;
+            RefreshData();
+            SetStatus($"Provedor '{config.Display}' excluído.", UiTheme.Success);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Falha ao excluir o provedor: " + ex.Message, UiTheme.Danger);
         }
     }
 
@@ -316,6 +425,47 @@ public partial class AiProvidersForm : KryptonForm
     }
 
     // ---------------- Auxiliares ----------------
+
+    /// <summary>Página oficial onde a API key do provedor é gerada.</summary>
+    private static string ApiKeyPageUrl(AiProviderKind kind) => kind switch
+    {
+        AiProviderKind.ClaudeCode => "https://console.anthropic.com/settings/keys",
+        AiProviderKind.ChatGpt => "https://platform.openai.com/api-keys",
+        AiProviderKind.DeepSeek => "https://platform.deepseek.com/api_keys",
+        _ => string.Empty
+    };
+
+    /// <summary>Texto do link exibido logo abaixo do campo da API key.</summary>
+    private static string ApiKeyPageLabel(AiProviderKind kind) => kind switch
+    {
+        AiProviderKind.ClaudeCode => "Obter uma API key em console.anthropic.com",
+        AiProviderKind.ChatGpt => "Obter uma API key em platform.openai.com",
+        AiProviderKind.DeepSeek => "Obter uma API key em platform.deepseek.com",
+        _ => "Como obter uma API key"
+    };
+
+    private void OnOpenApiKeyPage(object? sender, LinkLabelLinkClickedEventArgs e)
+    {
+        var config = _current;
+
+        if (config is null)
+            return;
+
+        var url = ApiKeyPageUrl(config.Kind);
+
+        if (string.IsNullOrWhiteSpace(url))
+            return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            SetStatus($"{config.Display}: página de API keys aberta no navegador.", UiTheme.Muted);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Falha ao abrir o navegador: " + ex.Message, UiTheme.Danger);
+        }
+    }
 
     private static string Flatten(string text)
     {

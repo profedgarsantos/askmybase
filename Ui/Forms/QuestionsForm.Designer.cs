@@ -21,6 +21,7 @@ partial class QuestionsForm
         btnRun = new Krypton.Toolkit.KryptonButton();
         btnDelete = new Krypton.Toolkit.KryptonButton();
         btnRefresh = new Krypton.Toolkit.KryptonButton();
+        btnPdf = new Krypton.Toolkit.KryptonButton();
         pnlBottom = new Krypton.Toolkit.KryptonPanel();
         lblStatus = new Krypton.Toolkit.KryptonLabel();
         splitMain = new Krypton.Toolkit.KryptonSplitContainer();
@@ -76,6 +77,7 @@ partial class QuestionsForm
         pnlActions.Controls.Add(btnRun);
         pnlActions.Controls.Add(btnDelete);
         pnlActions.Controls.Add(btnRefresh);
+        pnlActions.Controls.Add(btnPdf);
         pnlActions.Dock = DockStyle.Bottom;
         pnlActions.Location = new Point(0, 697);
         pnlActions.Margin = new Padding(3, 4, 3, 4);
@@ -126,6 +128,17 @@ partial class QuestionsForm
         btnRefresh.Values.DropDownArrowColor = Color.Empty;
         btnRefresh.Values.Text = "Atualizar";
         btnRefresh.Click += OnRefresh;
+        // 
+        // btnPdf
+        // 
+        btnPdf.Location = new Point(561, 12);
+        btnPdf.Margin = new Padding(3, 4, 3, 4);
+        btnPdf.Name = "btnPdf";
+        btnPdf.Size = new Size(137, 37);
+        btnPdf.TabIndex = 4;
+        btnPdf.Values.DropDownArrowColor = Color.Empty;
+        btnPdf.Values.Text = "Gerar PDF";
+        btnPdf.Click += OnGeneratePdf;
         // 
         // pnlBottom
         // 
@@ -527,6 +540,7 @@ partial class QuestionsForm
     private Krypton.Toolkit.KryptonButton btnRun;
     private Krypton.Toolkit.KryptonButton btnDelete;
     private Krypton.Toolkit.KryptonButton btnRefresh;
+    private Krypton.Toolkit.KryptonButton btnPdf;
     private Krypton.Toolkit.KryptonPanel pnlBottom;
     private Krypton.Toolkit.KryptonLabel lblStatus;
     private Krypton.Toolkit.KryptonSplitContainer splitMain;

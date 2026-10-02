@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
+using AskMyBase.Core;
 using AskMyBase.Data;
 using AskMyBase.Models;
 using AskMyBase.Services.Ai;
@@ -178,7 +181,7 @@ public sealed class RuleGeneratorService
 
         const string systemPrompt =
             "Voce e um arquiteto de dados senior, especializado em modelagem, auditoria e qualidade de bases "
-            + "relacionais. Responda em portugues do Brasil, em Markdown, sem blocos de codigo.";
+            + "de dados, relacionais ou NoSQL (MongoDB/Firestore). Responda em portugues do Brasil, em Markdown, sem blocos de codigo.";
 
         var effective = CloneWithModel(provider, model);
         var client = AiClientFactory.Create(effective);
@@ -230,7 +233,8 @@ public sealed class RuleGeneratorService
 
     /// <summary>Extrai regras de negocio do codigo-fonte do projeto do usuario usando a IA escolhida.</summary>
     public async Task<RuleImportResult> GenerateFromSourceCodeAsync(AiProviderConfig provider, string sourceDigest,
-        long connectionId, int maxRules = 25, CancellationToken cancellationToken = default)
+        long connectionId, string? model = null, int maxRules = 25,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(sourceDigest))
             return new RuleImportResult { Ok = false, Message = "Nenhum codigo-fonte foi lido. Selecione a pasta do projeto." };
@@ -241,7 +245,7 @@ public sealed class RuleGeneratorService
             "Voce e um engenheiro de software senior especializado em extracao de regras de negocio. "
             + "Responda apenas com JSON valido, sem comentarios e sem blocos de codigo.";
 
-        return await ImportRulesAsync(provider, systemPrompt,
+        return await ImportRulesAsync(CloneWithModel(provider, model), systemPrompt,
             AiPromptBuilder.BuildSourceRuleExtractionPrompt(digest, maxRules),
             connectionId, RuleSource.SourceCode, "do codigo-fonte", cancellationToken);
     }
@@ -263,6 +267,9 @@ public sealed class RuleGeneratorService
         var parsed = ParseRules(response.Content);
         if (parsed.Count == 0)
         {
+            var preview = response.Content.Length > 4000 ? response.Content[..4000] : response.Content;
+            AppPaths.Log("Regras (" + originLabel + "): resposta da IA nao reconhecida. Trecho: " + preview);
+
             return new RuleImportResult
             {
                 Ok = false,
@@ -329,7 +336,11 @@ public sealed class RuleGeneratorService
         public string? Prompt { get; set; }
     }
 
-    /// <summary>Extrai o array JSON da resposta, tolerando texto extra ou cercas de codigo.</summary>
+    /// <summary>
+    /// Extrai as regras do array JSON devolvido pela IA, tolerando texto extra,
+    /// cercas de codigo, virgulas finais, comentarios, campos com nomes alternativos
+    /// (em portugues) e respostas truncadas.
+    /// </summary>
     public static List<RuleCandidate> ParseRules(string content)
     {
         var result = new List<RuleCandidate>();
@@ -337,47 +348,200 @@ public sealed class RuleGeneratorService
         if (string.IsNullOrWhiteSpace(content))
             return result;
 
-        var start = content.IndexOf('[');
-        var end = content.LastIndexOf(']');
-
-        if (start < 0 || end <= start)
-            return result;
-
-        var json = content.Substring(start, end - start + 1);
-
-        try
+        // Percorre cada array balanceado da resposta (o primeiro "[" pode estar no
+        // texto, antes das cercas de codigo) e fica com o primeiro que virar regras.
+        foreach (var json in ExtractJsonArrays(content))
         {
-            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var parsed = JsonSerializer.Deserialize<List<RuleCandidate>>(json, options);
+            if (TryReadArray(json, result) && result.Count > 0)
+                return result;
 
-            if (parsed is not null)
-                result.AddRange(parsed.Where(r => !string.IsNullOrWhiteSpace(r.Prompt)));
+            result.Clear();
         }
-        catch (JsonException)
+
+        // Ultimo recurso: objetos soltos, quando a IA quebra ou trunca o array.
+        foreach (var jsonObject in ExtractJsonObjects(content))
         {
-            // Tenta linha a linha, caso a IA tenha quebrado o array.
-            foreach (var line in json.Split('\n'))
+            try
             {
-                var trimmed = line.Trim().TrimEnd(',');
-                if (!trimmed.StartsWith('{'))
-                    continue;
-
-                try
-                {
-                    var single = JsonSerializer.Deserialize<RuleCandidate>(trimmed,
-                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-
-                    if (single is not null && !string.IsNullOrWhiteSpace(single.Prompt))
-                        result.Add(single);
-                }
-                catch (JsonException)
-                {
-                    // Ignora linhas invalidas.
-                }
+                using var document = JsonDocument.Parse(jsonObject, PermissiveJsonOptions);
+                AddCandidate(result, document.RootElement);
+            }
+            catch (JsonException)
+            {
+                // Ignora trechos invalidos.
             }
         }
 
         return result;
+    }
+
+    private static readonly JsonDocumentOptions PermissiveJsonOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip
+    };
+
+    private static bool TryReadArray(string json, List<RuleCandidate> result)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json, PermissiveJsonOptions);
+
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+                return false;
+
+            foreach (var element in document.RootElement.EnumerateArray())
+                AddCandidate(result, element);
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Converte um item do array (objeto ou texto) em uma regra, quando reconhecivel.</summary>
+    private static void AddCandidate(List<RuleCandidate> result, JsonElement element)
+    {
+        // A IA as vezes devolve so o texto da regra, sem objeto.
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            var text = element.GetString();
+
+            if (!string.IsNullOrWhiteSpace(text))
+                result.Add(new RuleCandidate { Prompt = text.Trim() });
+
+            return;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+            return;
+
+        string? name = null;
+        string? table = null;
+        string? prompt = null;
+
+        foreach (var property in element.EnumerateObject())
+        {
+            var value = property.Value.ValueKind == JsonValueKind.String
+                ? property.Value.GetString()
+                : property.Value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False
+                    ? property.Value.ToString()
+                    : null;
+
+            if (string.IsNullOrWhiteSpace(value))
+                continue;
+
+            switch (NormalizeField(property.Name))
+            {
+                case "name" or "nome" or "title" or "titulo" or "regra" or "rule":
+                    name ??= value;
+                    break;
+
+                case "table" or "tabela" or "entidade" or "entity" or "collection" or "colecao":
+                    table ??= value;
+                    break;
+
+                case "prompt" or "instrucao" or "instruction" or "validacao" or "validation"
+                    or "descricao" or "description" or "texto" or "text" or "conteudo":
+                    prompt ??= value;
+                    break;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(prompt))
+            result.Add(new RuleCandidate
+            {
+                Name = name?.Trim(),
+                Table = table?.Trim(),
+                Prompt = prompt.Trim()
+            });
+    }
+
+    /// <summary>Normaliza o nome do campo: sem acentos, minusculo e sem separadores.</summary>
+    private static string NormalizeField(string name)
+    {
+        var builder = new StringBuilder(name.Length);
+
+        foreach (var ch in name.Normalize(NormalizationForm.FormD))
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark)
+                continue;
+
+            if (char.IsLetterOrDigit(ch))
+                builder.Append(char.ToLowerInvariant(ch));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>Devolve cada array JSON balanceado encontrado na resposta.</summary>
+    private static IEnumerable<string> ExtractJsonArrays(string content)
+    {
+        for (var i = 0; i < content.Length; i++)
+        {
+            if (content[i] != '[')
+                continue;
+
+            var array = ReadBalanced(content, i, '[', ']');
+
+            if (array is not null)
+                yield return array;
+        }
+    }
+
+    /// <summary>Devolve cada objeto JSON balanceado encontrado na resposta.</summary>
+    private static IEnumerable<string> ExtractJsonObjects(string content)
+    {
+        for (var i = 0; i < content.Length; i++)
+        {
+            if (content[i] != '{')
+                continue;
+
+            var jsonObject = ReadBalanced(content, i, '{', '}');
+
+            if (jsonObject is not null)
+                yield return jsonObject;
+        }
+    }
+
+    /// <summary>Le o trecho balanceado a partir da abertura, respeitando strings e escapes.</summary>
+    private static string? ReadBalanced(string content, int start, char open, char close)
+    {
+        var depth = 0;
+        var inString = false;
+        var escaped = false;
+
+        for (var i = start; i < content.Length; i++)
+        {
+            var ch = content[i];
+
+            if (inString)
+            {
+                if (escaped)
+                    escaped = false;
+                else if (ch == '\\')
+                    escaped = true;
+                else if (ch == '"')
+                    inString = false;
+
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inString = true;
+                continue;
+            }
+
+            if (ch == open)
+                depth++;
+            else if (ch == close && --depth == 0)
+                return content.Substring(start, i - start + 1);
+        }
+
+        return null;
     }
 
     private static bool LooksLike(string value, params string[] tokens)

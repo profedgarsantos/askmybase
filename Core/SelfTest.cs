@@ -227,6 +227,18 @@ public static class SelfTest
 
             if (rules.Count != 2)
                 throw new InvalidOperationException("Regras interpretadas: " + rules.Count);
+
+            // Variacoes comuns da IA: array dentro de objeto, campos em portugues,
+            // virgula final e nome de campo alternativo.
+            const string variant =
+                "{\"regras\":[\n  {\"nome\":\"Saldo coerente\",\"tabela\":\"contas\","
+                + "\"instrucao\":\"Saldo nao pode ficar negativo.\",},\n"
+                + "  {\"titulo\":\"CPF unico\",\"descricao\":\"Sem CPF duplicado.\"}\n]}";
+
+            var variants = RuleGeneratorService.ParseRules(variant);
+
+            if (variants.Count != 2 || variants[1].Prompt != "Sem CPF duplicado.")
+                throw new InvalidOperationException("Variacoes de JSON nao interpretadas: " + variants.Count);
         });
 
         Step("Ler a pasta do projeto com o scanner de codigo-fonte", () =>
@@ -239,6 +251,13 @@ public static class SelfTest
 
             if (scan.Digest.Length < 200)
                 throw new InvalidOperationException("Resumo do codigo muito curto.");
+
+            // Garante que o scanner desce nas subpastas do projeto.
+            if (!scan.Files.Any(f => f.RelativePath.Contains(Path.DirectorySeparatorChar)
+                                     || f.RelativePath.Contains(Path.AltDirectorySeparatorChar)))
+            {
+                throw new InvalidOperationException("O scanner nao leu arquivos das subpastas.");
+            }
 
             AppServices.Current.LastScan = scan;
         });
@@ -284,6 +303,26 @@ public static class SelfTest
 
             if (system.Length < 200 || user.Length < 200)
                 throw new InvalidOperationException("Prompts muito curtos.");
+
+            // Separacao NoSQL x relacional: no NoSQL o digest e os prompts nao podem
+            // usar vocabulario relacional (TABELA) nem pedir SQL.
+            var noSqlSchema = FakeSchema();
+            noSqlSchema.Kind = DatabaseKind.MongoDb;
+
+            foreach (var table in noSqlSchema.Tables)
+                table.ObjectType = "colecao";
+
+            var noSqlDigest = noSqlSchema.ToPromptDigest(int.MaxValue);
+
+            if (!noSqlDigest.Contains("COLECAO") || noSqlDigest.Contains("TABELA"))
+                throw new InvalidOperationException("Digest NoSQL com vocabulario relacional.");
+
+            if (!AiPromptBuilder.BuildNoSqlUserPrompt("quantos documentos?", noSqlSchema, new List<SampleBlock>())
+                    .Contains("ESTRUTURA DO BANCO NOSQL"))
+                throw new InvalidOperationException("Prompt NoSQL sem a estrutura NoSQL.");
+
+            if (AiPromptBuilder.BuildNoSqlSystemPrompt(rules).Contains("SELECT"))
+                throw new InvalidOperationException("Prompt NoSQL pedindo SQL.");
         });
 
         Step("Exportar arquivo de estrutura", () =>
@@ -293,6 +332,169 @@ public static class SelfTest
 
             if (new FileInfo(path).Length < 100)
                 throw new InvalidOperationException("Arquivo exportado vazio.");
+        });
+
+        Step("Gerar o PDF do relatorio (cabecalho e tabela de dados)", () =>
+        {
+            var question = new AnalysisQuestion
+            {
+                Name = "Resumo geral",
+                Text = "Quantos lancamentos existem por situacao?",
+                Answer = "Existem **tres** situacoes distintas nos lancamentos.",
+                SqlGenerated = "SELECT situacao, COUNT(*) FROM lancamentos GROUP BY situacao"
+            };
+
+            var connection = new ConnectionProfile
+            {
+                Name = "conexao-teste",
+                Kind = DatabaseKind.PostgreSql,
+                Host = "localhost",
+                Databases = new List<string> { "askmybase" },
+                SchemaSummary = "# Visao geral\n\nBanco de teste com as tabelas principais.",
+                SchemaSummaryUtc = DateTime.UtcNow
+            };
+
+            var data = new QueryResult
+            {
+                Ok = true,
+                Columns = new[] { "situacao", "total" },
+                Rows = new List<string?[]>
+                {
+                    new string?[] { "aberto", "12" },
+                    new string?[] { "pago", "98" },
+                    new string?[] { null, "1" }
+                }
+            };
+
+            Directory.CreateDirectory(AppPaths.ExportFolder);
+
+            // Sem logo: o cabecalho imprime apenas o nome.
+            var semLogo = Path.Combine(AppPaths.ExportFolder, "selftest-relatorio.pdf");
+            new ReportPdfService(new CompanyInfo { Name = "Empresa de Teste" }).Build(question, connection, semLogo, data);
+
+            if (new FileInfo(semLogo).Length < 1000)
+                throw new InvalidOperationException("PDF sem logo muito pequeno.");
+
+            // Com logo: cabecalho com imagem e a tabela na sequencia.
+            var logoPath = Path.Combine(AppPaths.Root, "selftest-logo.png");
+
+            using (var bitmap = new System.Drawing.Bitmap(160, 48))
+            using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
+            {
+                graphics.Clear(System.Drawing.Color.SteelBlue);
+                bitmap.Save(logoPath, System.Drawing.Imaging.ImageFormat.Png);
+            }
+
+            var comLogo = Path.Combine(AppPaths.ExportFolder, "selftest-relatorio-logo.pdf");
+            new ReportPdfService(new CompanyInfo { Name = "Empresa de Teste", LogoPath = logoPath })
+                .Build(question, connection, comLogo, data);
+
+            if (new FileInfo(comLogo).Length < 1000)
+                throw new InvalidOperationException("PDF com logo muito pequeno.");
+
+            // PDF do resumo da estrutura (tela Estrutura).
+            var estruturaPdf = Path.Combine(AppPaths.ExportFolder, "selftest-estrutura.pdf");
+            new ReportPdfService(new CompanyInfo { Name = "Empresa de Teste" }).BuildSchema(connection, estruturaPdf);
+
+            if (new FileInfo(estruturaPdf).Length < 1000)
+                throw new InvalidOperationException("PDF da estrutura muito pequeno.");
+        });
+
+        Step("Conectar a um banco SQLite (arquivo local)", () =>
+        {
+            // Cria um banco SQLite temporario para exercitar o conector de arquivo.
+            var path = Path.Combine(AppPaths.Root, "selftest-sqlite.db");
+            if (File.Exists(path))
+                File.Delete(path);
+
+            using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+            {
+                connection.Open();
+
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE clientes (id INTEGER PRIMARY KEY, nome TEXT NOT NULL);
+                    CREATE TABLE lancamentos (
+                        id INTEGER PRIMARY KEY,
+                        cliente_id INTEGER NOT NULL,
+                        situacao TEXT,
+                        valor REAL,
+                        FOREIGN KEY (cliente_id) REFERENCES clientes(id));
+                    INSERT INTO clientes (nome) VALUES ('Ana'), ('Bruno'), ('Carla');
+                    INSERT INTO lancamentos (cliente_id, situacao, valor)
+                        VALUES (1, 'aberto', 10.5), (1, 'pago', 20.0), (2, 'aberto', 5.25);
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var connector = AppServices.Current.Connectors.For(DatabaseKind.Sqlite);
+            var profile = new ConnectionProfile
+            {
+                Name = "SQLite de teste",
+                Kind = DatabaseKind.Sqlite,
+                Host = path
+            };
+
+            var test = connector.TestAsync(profile).GetAwaiter().GetResult();
+            if (!test.Ok)
+                throw new InvalidOperationException("Teste de conexao SQLite falhou: " + test.Message);
+
+            var schema = connector.ReadSchemaAsync(profile).GetAwaiter().GetResult();
+            if (schema.Tables.Count != 2)
+                throw new InvalidOperationException($"Esquema SQLite inesperado: {schema.Tables.Count} tabela(s).");
+
+            var clientes = schema.Tables.FirstOrDefault(t => t.Name == "clientes")
+                           ?? throw new InvalidOperationException("Tabela 'clientes' ausente no esquema SQLite.");
+
+            if (!clientes.Columns.Any(c => c.Name == "id" && c.IsPrimaryKey))
+                throw new InvalidOperationException("Chave primaria de 'clientes' nao reconhecida.");
+
+            var result = connector.RunQueryAsync(profile, "SELECT COUNT(*) AS total FROM lancamentos", 100)
+                .GetAwaiter().GetResult();
+
+            if (!result.Ok || result.Rows.Count != 1 || result.Rows[0][0] != "3")
+                throw new InvalidOperationException("Consulta SQLite retornou resultado inesperado.");
+        });
+
+        Step("Traduzir erro de SQLite (arquivo invalido e senha errada)", () =>
+        {
+            // Um arquivo de texto qualquer provoca o erro 26 (NOTADB) do SQLite.
+            var path = Path.Combine(AppPaths.Root, "selftest-sqlite-invalido.txt");
+            File.WriteAllText(path, "isto nao e um banco de dados");
+
+            var connector = AppServices.Current.Connectors.For(DatabaseKind.Sqlite);
+
+            // Sem senha: a leitura da estrutura deve falhar com mensagem traduzida.
+            var semSenha = string.Empty;
+            try
+            {
+                connector.ReadSchemaAsync(new ConnectionProfile
+                {
+                    Kind = DatabaseKind.Sqlite,
+                    Host = path
+                }).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                semSenha = ex.Message;
+            }
+
+            if (semSenha.Length == 0)
+                throw new InvalidOperationException("Arquivo invalido foi aceito como banco SQLite.");
+
+            if (semSenha.Contains("file is not a database", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Erro do SQLite nao foi traduzido: " + semSenha);
+
+            // Com senha: o teste de conexao deve indicar senha incorreta.
+            var comSenha = connector.TestAsync(new ConnectionProfile
+            {
+                Kind = DatabaseKind.Sqlite,
+                Host = path,
+                Password = "senha-errada"
+            }).GetAwaiter().GetResult();
+
+            if (comSenha.Ok || !comSenha.Message.Contains("senha", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Mensagem de senha incorreta ausente: " + comSenha.Message);
         });
 
         report.Add("");

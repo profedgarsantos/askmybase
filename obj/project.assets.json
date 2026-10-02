@@ -922,6 +922,73 @@
           }
         }
       },
+      "PDFsharp-GDI/6.2.4": {
+        "type": "package",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "8.0.3"
+        },
+        "compile": {
+          "lib/net10.0-windows7.0/PdfSharp-gdi.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.BarCodes-gdi.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Charting-gdi.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Cryptography.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Quality-gdi.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Shared.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Snippets-gdi.dll": {
+            "related": ".pdb"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.System.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.WPFonts.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/net10.0-windows7.0/PdfSharp-gdi.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.BarCodes-gdi.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Charting-gdi.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Cryptography.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Quality-gdi.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Shared.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.Snippets-gdi.dll": {
+            "related": ".pdb"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.System.dll": {
+            "related": ".pdb;.xml"
+          },
+          "lib/net10.0-windows7.0/PdfSharp.WPFonts.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "frameworkReferences": [
+          "Microsoft.WindowsDesktop.App.WindowsForms"
+        ]
+      },
       "SharpCompress/0.48.1": {
         "type": "package",
         "compile": {
@@ -2515,6 +2582,123 @@
         "postgresql.png"
       ]
     },
+    "PDFsharp-GDI/6.2.4": {
+      "sha512": "uFISTR77hAJP8g7B9VX3yg38+9GiblcO3eEjkI9cQaPodE/wElqbvpuZNmo9exIW9aZnYFW51z7zjizqt/aEtA==",
+      "type": "package",
+      "path": "pdfsharp-gdi/6.2.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "README.md",
+        "images/PDFsharp-128x128.png",
+        "lib/net10.0-windows7.0/PdfSharp-gdi.dll",
+        "lib/net10.0-windows7.0/PdfSharp-gdi.pdb",
+        "lib/net10.0-windows7.0/PdfSharp-gdi.xml",
+        "lib/net10.0-windows7.0/PdfSharp.BarCodes-gdi.dll",
+        "lib/net10.0-windows7.0/PdfSharp.BarCodes-gdi.pdb",
+        "lib/net10.0-windows7.0/PdfSharp.BarCodes-gdi.xml",
+        "lib/net10.0-windows7.0/PdfSharp.Charting-gdi.dll",
+        "lib/net10.0-windows7.0/PdfSharp.Charting-gdi.pdb",
+        "lib/net10.0-windows7.0/PdfSharp.Charting-gdi.xml",
+        "lib/net10.0-windows7.0/PdfSharp.Cryptography.dll",
+        "lib/net10.0-windows7.0/PdfSharp.Cryptography.pdb",
+        "lib/net10.0-windows7.0/PdfSharp.Cryptography.xml",
+        "lib/net10.0-windows7.0/PdfSharp.Quality-gdi.dll",
+        "lib/net10.0-windows7.0/PdfSharp.Quality-gdi.pdb",
+        "lib/net10.0-windows7.0/PdfSharp.Quality-gdi.xml",
+        "lib/net10.0-windows7.0/PdfSharp.Shared.dll",
+        "lib/net10.0-windows7.0/PdfSharp.Shared.pdb",
+        "lib/net10.0-windows7.0/PdfSharp.Shared.xml",
+        "lib/net10.0-windows7.0/PdfSharp.Snippets-gdi.dll",
+        "lib/net10.0-windows7.0/PdfSharp.Snippets-gdi.pdb",
+        "lib/net10.0-windows7.0/PdfSharp.System.dll",
+        "lib/net10.0-windows7.0/PdfSharp.System.pdb",
+        "lib/net10.0-windows7.0/PdfSharp.System.xml",
+        "lib/net10.0-windows7.0/PdfSharp.WPFonts.dll",
+        "lib/net10.0-windows7.0/PdfSharp.WPFonts.pdb",
+        "lib/net10.0-windows7.0/PdfSharp.WPFonts.xml",
+        "lib/net462/PdfSharp-gdi.dll",
+        "lib/net462/PdfSharp-gdi.pdb",
+        "lib/net462/PdfSharp-gdi.xml",
+        "lib/net462/PdfSharp.BarCodes-gdi.dll",
+        "lib/net462/PdfSharp.BarCodes-gdi.pdb",
+        "lib/net462/PdfSharp.BarCodes-gdi.xml",
+        "lib/net462/PdfSharp.Charting-gdi.dll",
+        "lib/net462/PdfSharp.Charting-gdi.pdb",
+        "lib/net462/PdfSharp.Charting-gdi.xml",
+        "lib/net462/PdfSharp.Cryptography.dll",
+        "lib/net462/PdfSharp.Cryptography.pdb",
+        "lib/net462/PdfSharp.Cryptography.xml",
+        "lib/net462/PdfSharp.Quality-gdi.dll",
+        "lib/net462/PdfSharp.Quality-gdi.pdb",
+        "lib/net462/PdfSharp.Quality-gdi.xml",
+        "lib/net462/PdfSharp.Shared.dll",
+        "lib/net462/PdfSharp.Shared.pdb",
+        "lib/net462/PdfSharp.Shared.xml",
+        "lib/net462/PdfSharp.Snippets-gdi.dll",
+        "lib/net462/PdfSharp.Snippets-gdi.pdb",
+        "lib/net462/PdfSharp.System.dll",
+        "lib/net462/PdfSharp.System.pdb",
+        "lib/net462/PdfSharp.System.xml",
+        "lib/net462/PdfSharp.WPFonts.dll",
+        "lib/net462/PdfSharp.WPFonts.pdb",
+        "lib/net462/PdfSharp.WPFonts.xml",
+        "lib/net8.0-windows7.0/PdfSharp-gdi.dll",
+        "lib/net8.0-windows7.0/PdfSharp-gdi.pdb",
+        "lib/net8.0-windows7.0/PdfSharp-gdi.xml",
+        "lib/net8.0-windows7.0/PdfSharp.BarCodes-gdi.dll",
+        "lib/net8.0-windows7.0/PdfSharp.BarCodes-gdi.pdb",
+        "lib/net8.0-windows7.0/PdfSharp.BarCodes-gdi.xml",
+        "lib/net8.0-windows7.0/PdfSharp.Charting-gdi.dll",
+        "lib/net8.0-windows7.0/PdfSharp.Charting-gdi.pdb",
+        "lib/net8.0-windows7.0/PdfSharp.Charting-gdi.xml",
+        "lib/net8.0-windows7.0/PdfSharp.Cryptography.dll",
+        "lib/net8.0-windows7.0/PdfSharp.Cryptography.pdb",
+        "lib/net8.0-windows7.0/PdfSharp.Cryptography.xml",
+        "lib/net8.0-windows7.0/PdfSharp.Quality-gdi.dll",
+        "lib/net8.0-windows7.0/PdfSharp.Quality-gdi.pdb",
+        "lib/net8.0-windows7.0/PdfSharp.Quality-gdi.xml",
+        "lib/net8.0-windows7.0/PdfSharp.Shared.dll",
+        "lib/net8.0-windows7.0/PdfSharp.Shared.pdb",
+        "lib/net8.0-windows7.0/PdfSharp.Shared.xml",
+        "lib/net8.0-windows7.0/PdfSharp.Snippets-gdi.dll",
+        "lib/net8.0-windows7.0/PdfSharp.Snippets-gdi.pdb",
+        "lib/net8.0-windows7.0/PdfSharp.System.dll",
+        "lib/net8.0-windows7.0/PdfSharp.System.pdb",
+        "lib/net8.0-windows7.0/PdfSharp.System.xml",
+        "lib/net8.0-windows7.0/PdfSharp.WPFonts.dll",
+        "lib/net8.0-windows7.0/PdfSharp.WPFonts.pdb",
+        "lib/net8.0-windows7.0/PdfSharp.WPFonts.xml",
+        "lib/net9.0-windows7.0/PdfSharp-gdi.dll",
+        "lib/net9.0-windows7.0/PdfSharp-gdi.pdb",
+        "lib/net9.0-windows7.0/PdfSharp-gdi.xml",
+        "lib/net9.0-windows7.0/PdfSharp.BarCodes-gdi.dll",
+        "lib/net9.0-windows7.0/PdfSharp.BarCodes-gdi.pdb",
+        "lib/net9.0-windows7.0/PdfSharp.BarCodes-gdi.xml",
+        "lib/net9.0-windows7.0/PdfSharp.Charting-gdi.dll",
+        "lib/net9.0-windows7.0/PdfSharp.Charting-gdi.pdb",
+        "lib/net9.0-windows7.0/PdfSharp.Charting-gdi.xml",
+        "lib/net9.0-windows7.0/PdfSharp.Cryptography.dll",
+        "lib/net9.0-windows7.0/PdfSharp.Cryptography.pdb",
+        "lib/net9.0-windows7.0/PdfSharp.Cryptography.xml",
+        "lib/net9.0-windows7.0/PdfSharp.Quality-gdi.dll",
+        "lib/net9.0-windows7.0/PdfSharp.Quality-gdi.pdb",
+        "lib/net9.0-windows7.0/PdfSharp.Quality-gdi.xml",
+        "lib/net9.0-windows7.0/PdfSharp.Shared.dll",
+        "lib/net9.0-windows7.0/PdfSharp.Shared.pdb",
+        "lib/net9.0-windows7.0/PdfSharp.Shared.xml",
+        "lib/net9.0-windows7.0/PdfSharp.Snippets-gdi.dll",
+        "lib/net9.0-windows7.0/PdfSharp.Snippets-gdi.pdb",
+        "lib/net9.0-windows7.0/PdfSharp.System.dll",
+        "lib/net9.0-windows7.0/PdfSharp.System.pdb",
+        "lib/net9.0-windows7.0/PdfSharp.System.xml",
+        "lib/net9.0-windows7.0/PdfSharp.WPFonts.dll",
+        "lib/net9.0-windows7.0/PdfSharp.WPFonts.pdb",
+        "lib/net9.0-windows7.0/PdfSharp.WPFonts.xml",
+        "pdfsharp-gdi.6.2.4.nupkg.sha512",
+        "pdfsharp-gdi.nuspec"
+      ]
+    },
     "SharpCompress/0.48.1": {
       "sha512": "SqGaVniGG943Gph/gHhUQUiZPyC7y0tXZyMf0/B2oGsMav9dqs7JJOuUA+xOkwKYaWM2TM7aZQjNK91f4bX71A==",
       "type": "package",
@@ -2758,6 +2942,7 @@
       "MongoDB.Driver >= 3.12.0",
       "MySqlConnector >= 2.6.2",
       "Npgsql >= 10.0.3",
+      "PDFsharp-GDI >= 6.2.4",
       "SQLitePCLRaw.bundle_e_sqlcipher >= 2.1.11"
     ]
   },
@@ -2844,6 +3029,10 @@
           "Npgsql": {
             "target": "Package",
             "version": "[10.0.3, )"
+          },
+          "PDFsharp-GDI": {
+            "target": "Package",
+            "version": "[6.2.4, )"
           },
           "SQLitePCLRaw.bundle_e_sqlcipher": {
             "target": "Package",

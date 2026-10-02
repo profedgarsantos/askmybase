@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using AskMyBase.Models;
 using AskMyBase.Services;
+using AskMyBase.Services.Database;
 using Krypton.Toolkit;
 
 namespace AskMyBase.Ui.Forms;
@@ -11,7 +13,7 @@ namespace AskMyBase.Ui.Forms;
 /// O usuario faz a pergunta, a IA gera o SQL com base nas regras da conexao,
 /// o SQL e executado no banco e a IA devolve a resposta, que fica salva na lista.
 /// </summary>
-public partial class QuestionsForm : KryptonForm
+public partial class QuestionsForm : AppForm
 {
     private sealed class QuestionRow
     {
@@ -45,8 +47,16 @@ public partial class QuestionsForm : KryptonForm
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
+        ApplyDatabaseKindTexts();
         LoadProviders();
         Reload();
+    }
+
+    /// <summary>Ajusta os rotulos ao tipo do banco: NoSQL nao tem SQL.</summary>
+    private void ApplyDatabaseKindTexts()
+    {
+        if (DatabaseKindInfo.IsNoSql(_connection.Kind))
+            lblQSql.Values.Text = "Consulta NoSQL";
     }
 
     // ---------------- Carga ----------------
@@ -63,7 +73,11 @@ public partial class QuestionsForm : KryptonForm
                 cboProvider.Items.Add(provider.Display);
 
             if (cboProvider.Items.Count > 0)
-                cboProvider.SelectedIndex = 0;
+            {
+                // Seleciona o provedor padrao definido na tela de Inteligencia Artificial.
+                var index = AppServices.Current.Providers.IndexOfDefault(_providers);
+                cboProvider.SelectedIndex = index >= 0 ? index : 0;
+            }
             else
                 Notify("Cadastre e teste uma IA na tela de Inteligência Artificial.", UiTheme.Danger);
         }
@@ -89,14 +103,14 @@ public partial class QuestionsForm : KryptonForm
 
         try
         {
-            _models = AppServices.Current.Catalog.ForProvider(provider.Kind);
+            _models = AppServices.Current.Catalog.ForProvider(provider);
 
             cboModel.Items.Clear();
 
             foreach (var model in _models.Select(m => m.ModelId).Distinct(StringComparer.OrdinalIgnoreCase))
                 cboModel.Items.Add(model);
 
-            cboModel.Text = provider.EffectiveModel;
+            cboModel.Text = AppServices.Current.Providers.ModelFor(provider);
         }
         catch (Exception ex)
         {
@@ -173,7 +187,10 @@ public partial class QuestionsForm : KryptonForm
         txtQName.Text = question.Name;
         txtQDescription.Text = question.Description;
         txtQText.Text = question.Text;
-        txtSql.Text = question.SqlGenerated;
+        txtSql.Text = string.IsNullOrWhiteSpace(question.SqlGenerated) && DatabaseKindInfo.IsNoSql(_connection.Kind)
+            ? "Este banco é NoSQL (MongoDB/Firestore): não há SQL. A IA respondeu a partir da estrutura, "
+              + "das amostras de documentos e das regras."
+            : question.SqlGenerated;
         RenderAnswer(question.Answer);
 
         if (!string.IsNullOrWhiteSpace(question.ProviderName))
@@ -237,6 +254,8 @@ public partial class QuestionsForm : KryptonForm
             SortOrder = nextOrder
         };
 
+        // Ao criar uma pergunta nova, volta para a aba de edicao da pergunta.
+        tabMain.SelectedTab = tabQuestion;
         txtQName.Focus();
 
         Notify("Nova pergunta: informe o nome e a pergunta e clique em Executar.", UiTheme.Muted);
@@ -281,6 +300,16 @@ public partial class QuestionsForm : KryptonForm
             return;
         }
 
+        // Sem regras ativas a IA nao tem criterio para responder.
+        var rules = AppServices.Current.Rules.GetByConnection(_connection.Id).Where(r => r.IsEnabled).ToList();
+
+        if (rules.Count == 0)
+        {
+            UiTheme.Warn(this, "Esta conexão não tem regras ativas. Crie ou ative ao menos uma regra"
+                + " na tela Regras antes de executar a pergunta.");
+            return;
+        }
+
         var question = _current;
         var model = cboModel.Text.Trim();
 
@@ -306,7 +335,7 @@ public partial class QuestionsForm : KryptonForm
             Provider = provider,
             Model = question.Model,
             Question = question.Text,
-            Rules = AppServices.Current.Rules.GetByConnection(_connection.Id).Where(r => r.IsEnabled).ToList(),
+            Rules = rules,
             IncludeSamples = true,
             SampleRows = 5,
             MaxSampleTables = 10,
@@ -390,6 +419,100 @@ public partial class QuestionsForm : KryptonForm
         }
     }
 
+    // ---------------- Relatório em PDF ----------------
+
+    /// <summary>Numero maximo de linhas da consulta trazidas para a tabela do PDF.</summary>
+    private const int PdfResultRows = 200;
+
+    private async void OnGeneratePdf(object? sender, EventArgs e)
+    {
+        var question = _current;
+
+        if (question is null || question.Id == 0)
+        {
+            UiTheme.Warn(this, "Selecione uma pergunta salva para gerar o PDF.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(question.Answer))
+        {
+            UiTheme.Warn(this, "Execute a pergunta antes de gerar o PDF.");
+            return;
+        }
+
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Salvar relatório em PDF",
+            Filter = "PDF (*.pdf)|*.pdf",
+            FileName = $"askmybase-{SafeFileName(question.Name)}-{DateTime.Now:yyyyMMdd-HHmm}.pdf"
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        UiTheme.BeginWait(this, "Gerando o relatório em PDF...");
+
+        try
+        {
+            // Reexecuta o SQL salvo para montar a tabela de dados no relatório.
+            var data = await RunPdfQueryAsync(question);
+
+            var company = AppServices.Current.Company.Load();
+            new ReportPdfService(company).Build(question, _connection, dialog.FileName, data);
+
+            Notify("PDF gerado em " + dialog.FileName, UiTheme.Success);
+
+            // Abre o arquivo para o usuário conferir o resultado.
+            Process.Start(new ProcessStartInfo { FileName = dialog.FileName, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Notify("Falha ao gerar o PDF: " + ex.Message, UiTheme.Danger);
+        }
+        finally
+        {
+            UiTheme.EndWait();
+        }
+    }
+
+    /// <summary>Executa o SQL salvo da pergunta e devolve o resultado, quando houver dados.</summary>
+    private async Task<QueryResult?> RunPdfQueryAsync(AnalysisQuestion question)
+    {
+        if (string.IsNullOrWhiteSpace(question.SqlGenerated))
+            return null;
+
+        try
+        {
+            var connector = AppServices.Current.Connectors.For(_connection);
+
+            if (!connector.SupportsSql)
+                return null;
+
+            SetBusy(true);
+            var result = await connector.RunQueryAsync(_connection, question.SqlGenerated, PdfResultRows);
+
+            return result.Ok && result.Rows.Count > 0 ? result : null;
+        }
+        catch
+        {
+            // A tabela é complementar: se a consulta falhar, o PDF segue só com a resposta.
+            return null;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    /// <summary>Limpa o nome da pergunta para virar um nome de arquivo válido.</summary>
+    private static string SafeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string((name ?? string.Empty).Where(c => !invalid.Contains(c)).ToArray()).Trim();
+
+        return cleaned.Length == 0 ? "pergunta" : cleaned;
+    }
+
     // ---------------- Auxiliares ----------------
 
     private static void Save(AnalysisQuestion question)
@@ -408,6 +531,7 @@ public partial class QuestionsForm : KryptonForm
         btnNew.Enabled = !busy;
         btnDelete.Enabled = !busy;
         btnRefresh.Enabled = !busy;
+        btnPdf.Enabled = !busy;
         btnRun.Enabled = !busy && !_locked;
         cboProvider.Enabled = !busy && !_locked;
         cboModel.Enabled = !busy && !_locked;
@@ -422,214 +546,10 @@ public partial class QuestionsForm : KryptonForm
 
     // ---------------- Resposta formatada ----------------
 
-    private static readonly Font AnswerProseFont = new("Segoe UI", 9.5F);
-    private static readonly Font AnswerCodeFont = new("Consolas", 9.5F);
-
-    private static readonly Font[] AnswerHeadingFonts =
-    {
-        new("Segoe UI Semibold", 13F),
-        new("Segoe UI Semibold", 11.5F),
-        new("Segoe UI Semibold", 10.5F),
-        new("Segoe UI Semibold", 9.5F)
-    };
-
-    private readonly Dictionary<(string Family, float Size, FontStyle Style), Font> _answerFonts = new();
-
     /// <summary>
     /// Mostra a resposta da IA interpretando o Markdown que ela costuma devolver
     /// (titulos, listas, negrito, italico, codigo e tabelas), para que o texto
     /// apareca formatado em vez de exibir os marcadores.
     /// </summary>
-    private void RenderAnswer(string? markdown)
-    {
-        rtbAnswer.Text = string.Empty;
-
-        if (string.IsNullOrWhiteSpace(markdown))
-            return;
-
-        var lines = markdown!.Replace("\r\n", "\n").Split('\n');
-        var inCode = false;
-
-        foreach (var raw in lines)
-        {
-            var line = raw.TrimEnd();
-            var trimmed = line.Trim();
-
-            if (trimmed.StartsWith("```", StringComparison.Ordinal))
-            {
-                inCode = !inCode;
-                continue;
-            }
-
-            if (inCode)
-            {
-                AppendAnswerText("    " + line, AnswerCodeFont, rtbAnswer.ForeColor);
-                AppendAnswerNewLine();
-                continue;
-            }
-
-            if (trimmed.Length == 0)
-            {
-                AppendAnswerNewLine();
-                continue;
-            }
-
-            if (trimmed is "---" or "***" or "___")
-            {
-                AppendAnswerText(new string('─', 50), AnswerProseFont, UiTheme.Muted);
-                AppendAnswerNewLine();
-                continue;
-            }
-
-            var level = 0;
-            while (level < trimmed.Length && trimmed[level] == '#')
-                level++;
-
-            if (level is > 0 and <= 6 && level < trimmed.Length && trimmed[level] == ' ')
-            {
-                var heading = AnswerHeadingFonts[Math.Min(level, AnswerHeadingFonts.Length) - 1];
-                AppendAnswerInline(trimmed[(level + 1)..], heading, UiTheme.Accent, bold: true);
-                AppendAnswerNewLine();
-                continue;
-            }
-
-            if (trimmed.StartsWith("> ", StringComparison.Ordinal))
-            {
-                AppendAnswerText("    ", AnswerProseFont, UiTheme.Muted);
-                AppendAnswerInline(trimmed[2..], AnswerProseFont, UiTheme.Muted, italic: true);
-                AppendAnswerNewLine();
-                continue;
-            }
-
-            if (trimmed.StartsWith("- ", StringComparison.Ordinal) ||
-                trimmed.StartsWith("* ", StringComparison.Ordinal) ||
-                trimmed.StartsWith("+ ", StringComparison.Ordinal))
-            {
-                AppendAnswerText("  •  ", AnswerProseFont, UiTheme.Accent);
-                AppendAnswerInline(trimmed[2..], AnswerProseFont, rtbAnswer.ForeColor);
-                AppendAnswerNewLine();
-                continue;
-            }
-
-            if (trimmed.StartsWith('|') && trimmed.EndsWith('|'))
-            {
-                // Linha separadora de tabela (|---|---|) nao agrega nada na leitura.
-                if (trimmed.Replace("|", string.Empty).Replace("-", string.Empty)
-                    .Replace(":", string.Empty).Trim().Length == 0)
-                    continue;
-
-                var cells = trimmed.Trim('|').Split('|').Select(c => c.Trim());
-                AppendAnswerText("  " + string.Join("   ", cells), AnswerCodeFont, rtbAnswer.ForeColor);
-                AppendAnswerNewLine();
-                continue;
-            }
-
-            AppendAnswerInline(trimmed, AnswerProseFont, rtbAnswer.ForeColor);
-            AppendAnswerNewLine();
-        }
-    }
-
-    /// <summary>Grava um trecho aplicando negrito, italico, codigo em linha e links.</summary>
-    private void AppendAnswerInline(string text, Font font, System.Drawing.Color color,
-        bool bold = false, bool italic = false)
-    {
-        var index = 0;
-
-        while (index < text.Length)
-        {
-            if (TryReadDelimited(text, index, "**", out var inner, out var next) ||
-                TryReadDelimited(text, index, "__", out inner, out next))
-            {
-                AppendAnswerText(inner, font, color, bold: true, italic: italic);
-                index = next;
-                continue;
-            }
-
-            if (TryReadDelimited(text, index, "`", out inner, out next))
-            {
-                AppendAnswerText(inner, AnswerCodeFont, color, bold: bold, italic: italic);
-                index = next;
-                continue;
-            }
-
-            if (TryReadDelimited(text, index, "*", out inner, out next))
-            {
-                AppendAnswerText(inner, font, color, bold: bold, italic: true);
-                index = next;
-                continue;
-            }
-
-            if (text[index] == '[' && text.IndexOf("](", index, StringComparison.Ordinal) is var labelEnd
-                && labelEnd > index && text.IndexOf(')', labelEnd + 2) is var urlEnd && urlEnd > labelEnd)
-            {
-                AppendAnswerText(text[(index + 1)..labelEnd] + " (" + text[(labelEnd + 2)..urlEnd] + ")",
-                    font, UiTheme.Accent, bold: bold, italic: italic);
-                index = urlEnd + 1;
-                continue;
-            }
-
-            var runStart = index;
-
-            while (index < text.Length && text[index] is not ('*' or '_' or '`' or '['))
-                index++;
-
-            AppendAnswerText(text[runStart..index], font, color, bold, italic);
-        }
-    }
-
-    /// <summary>Le um trecho entre dois marcadores iguais (por exemplo **negrito**).</summary>
-    private static bool TryReadDelimited(string text, int start, string delimiter,
-        out string inner, out int next)
-    {
-        inner = string.Empty;
-        next = start;
-
-        if (!text.AsSpan(start).StartsWith(delimiter, StringComparison.Ordinal))
-            return false;
-
-        var from = start + delimiter.Length;
-        var end = text.IndexOf(delimiter, from, StringComparison.Ordinal);
-
-        if (end <= from)
-            return false;
-
-        inner = text[from..end];
-        next = end + delimiter.Length;
-        return true;
-    }
-
-    private void AppendAnswerText(string text, Font font, System.Drawing.Color color,
-        bool bold = false, bool italic = false)
-    {
-        if (string.IsNullOrEmpty(text))
-            return;
-
-        rtbAnswer.SelectionFont = AnswerFont(font, bold, italic);
-        rtbAnswer.SelectionColor = color;
-        rtbAnswer.AppendText(text);
-    }
-
-    private void AppendAnswerNewLine() => rtbAnswer.AppendText(Environment.NewLine);
-
-    /// <summary>Reaproveita as fontes usadas na resposta (evita criar uma por trecho).</summary>
-    private Font AnswerFont(Font baseFont, bool bold, bool italic)
-    {
-        var style = FontStyle.Regular;
-
-        if (bold || baseFont.Bold)
-            style |= FontStyle.Bold;
-
-        if (italic || baseFont.Italic)
-            style |= FontStyle.Italic;
-
-        var key = (baseFont.FontFamily.Name, baseFont.Size, style);
-
-        if (_answerFonts.TryGetValue(key, out var cached))
-            return cached;
-
-        var font = new Font(baseFont.FontFamily, baseFont.Size, style);
-        _answerFonts[key] = font;
-
-        return font;
-    }
+    private void RenderAnswer(string? markdown) => MarkdownRenderer.Render(rtbAnswer, markdown);
 }
