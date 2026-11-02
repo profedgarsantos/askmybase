@@ -48,8 +48,12 @@ public partial class QuestionsForm : AppForm
     {
         base.OnLoad(e);
         ApplyDatabaseKindTexts();
-        LoadProviders();
         Reload();
+        LoadProviders();
+
+        // A tela abre pronta para uma nova pergunta, com o provedor e o modelo
+        // padrao da tela de Inteligencia Artificial ja selecionados.
+        OnNewQuestion(null, EventArgs.Empty);
     }
 
     /// <summary>Ajusta os rotulos ao tipo do banco: NoSQL nao tem SQL.</summary>

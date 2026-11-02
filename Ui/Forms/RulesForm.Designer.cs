@@ -46,12 +46,15 @@ partial class RulesForm
         pnlGenerate = new Krypton.Toolkit.KryptonPanel();
         lblGenerator = new Krypton.Toolkit.KryptonLabel();
         cboProvider = new Krypton.Toolkit.KryptonComboBox();
+        lblModel = new Krypton.Toolkit.KryptonLabel();
+        cboModel = new Krypton.Toolkit.KryptonComboBox();
         lblFolderCaption = new Krypton.Toolkit.KryptonLabel();
         txtFolder = new Krypton.Toolkit.KryptonTextBox();
         btnPickFolder = new Krypton.Toolkit.KryptonButton();
         ((System.ComponentModel.ISupportInitialize)pnlGenerate).BeginInit();
         pnlGenerate.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)cboProvider).BeginInit();
+        ((System.ComponentModel.ISupportInitialize)cboModel).BeginInit();
         ((System.ComponentModel.ISupportInitialize)pnlActions).BeginInit();
         pnlActions.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)pnlBottom).BeginInit();
@@ -76,6 +79,8 @@ partial class RulesForm
         // 
         pnlGenerate.Controls.Add(lblGenerator);
         pnlGenerate.Controls.Add(cboProvider);
+        pnlGenerate.Controls.Add(lblModel);
+        pnlGenerate.Controls.Add(cboModel);
         pnlGenerate.Controls.Add(lblFolderCaption);
         pnlGenerate.Controls.Add(txtFolder);
         pnlGenerate.Controls.Add(btnPickFolder);
@@ -103,28 +108,48 @@ partial class RulesForm
         cboProvider.Location = new Point(42, 12);
         cboProvider.Margin = new Padding(3, 4, 3, 4);
         cboProvider.Name = "cboProvider";
-        cboProvider.Size = new Size(210, 25);
+        cboProvider.Size = new Size(200, 25);
         cboProvider.TabIndex = 1;
+        cboProvider.SelectedIndexChanged += OnProviderChanged;
+        // 
+        // lblModel
+        // 
+        lblModel.AutoSize = false;
+        lblModel.Location = new Point(252, 14);
+        lblModel.Margin = new Padding(3, 4, 3, 4);
+        lblModel.Name = "lblModel";
+        lblModel.Size = new Size(58, 25);
+        lblModel.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
+        lblModel.TabIndex = 2;
+        lblModel.Values.Text = "Modelo";
+        // 
+        // cboModel
+        // 
+        cboModel.Location = new Point(314, 12);
+        cboModel.Margin = new Padding(3, 4, 3, 4);
+        cboModel.Name = "cboModel";
+        cboModel.Size = new Size(190, 25);
+        cboModel.TabIndex = 3;
         // 
         // lblFolderCaption
         // 
         lblFolderCaption.AutoSize = false;
-        lblFolderCaption.Location = new Point(264, 14);
+        lblFolderCaption.Location = new Point(516, 14);
         lblFolderCaption.Margin = new Padding(3, 4, 3, 4);
         lblFolderCaption.Name = "lblFolderCaption";
         lblFolderCaption.Size = new Size(108, 25);
         lblFolderCaption.StateCommon.ShortText.Color1 = Color.FromArgb(96, 96, 96);
-        lblFolderCaption.TabIndex = 2;
+        lblFolderCaption.TabIndex = 4;
         lblFolderCaption.Values.Text = "Pasta do projeto";
         // 
         // txtFolder
         // 
         txtFolder.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        txtFolder.Location = new Point(376, 10);
+        txtFolder.Location = new Point(628, 10);
         txtFolder.Margin = new Padding(3, 4, 3, 4);
         txtFolder.Name = "txtFolder";
-        txtFolder.Size = new Size(830, 30);
-        txtFolder.TabIndex = 3;
+        txtFolder.Size = new Size(578, 30);
+        txtFolder.TabIndex = 5;
         // 
         // btnPickFolder
         // 
@@ -133,7 +158,7 @@ partial class RulesForm
         btnPickFolder.Margin = new Padding(3, 4, 3, 4);
         btnPickFolder.Name = "btnPickFolder";
         btnPickFolder.Size = new Size(100, 30);
-        btnPickFolder.TabIndex = 4;
+        btnPickFolder.TabIndex = 6;
         btnPickFolder.Values.DropDownArrowColor = Color.Empty;
         btnPickFolder.Values.Text = "Procurar...";
         btnPickFolder.Click += OnPickFolder;
@@ -514,6 +539,7 @@ partial class RulesForm
         pnlGenerate.ResumeLayout(false);
         pnlGenerate.PerformLayout();
         ((System.ComponentModel.ISupportInitialize)cboProvider).EndInit();
+        ((System.ComponentModel.ISupportInitialize)cboModel).EndInit();
         ((System.ComponentModel.ISupportInitialize)pnlActions).EndInit();
         pnlActions.ResumeLayout(false);
         ((System.ComponentModel.ISupportInitialize)pnlBottom).EndInit();
@@ -541,6 +567,8 @@ partial class RulesForm
     private Krypton.Toolkit.KryptonPanel pnlGenerate;
     private Krypton.Toolkit.KryptonLabel lblGenerator;
     private Krypton.Toolkit.KryptonComboBox cboProvider;
+    private Krypton.Toolkit.KryptonLabel lblModel;
+    private Krypton.Toolkit.KryptonComboBox cboModel;
     private Krypton.Toolkit.KryptonLabel lblFolderCaption;
     private Krypton.Toolkit.KryptonTextBox txtFolder;
     private Krypton.Toolkit.KryptonButton btnPickFolder;

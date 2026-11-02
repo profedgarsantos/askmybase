@@ -30,6 +30,7 @@ public partial class RulesForm : AppForm
 
     private readonly ConnectionProfile _connection;
     private List<AiProviderConfig> _providers = new();
+    private List<ModelCatalogEntry> _models = new();
     private List<AnalysisRule> _rules = new();
     private AnalysisRule? _currentRule;
     private bool _loading;
@@ -85,8 +86,12 @@ public partial class RulesForm : AppForm
 
     // ---------------- Provedores ----------------
 
-    /// <summary>IA usada na geracao: apenas as ativas e com o teste de chamada aprovado.</summary>
-    private void LoadProviders()
+    /// <summary>
+    /// IA usada na geracao: apenas as ativas e com o teste de chamada aprovado.
+    /// Quando nao ha nenhuma pronta, avisa e abre a tela de Inteligencia Artificial
+    /// para cadastrar a API key e testar a chamada.
+    /// </summary>
+    private void LoadProviders(bool promptIfEmpty = true)
     {
         try
         {
@@ -104,7 +109,14 @@ public partial class RulesForm : AppForm
                 cboProvider.SelectedIndex = index >= 0 ? index : 0;
             }
             else
-                Notify("Cadastre e teste uma IA na tela de Inteligência Artificial.", UiTheme.Danger);
+            {
+                cboModel.Items.Clear();
+                cboModel.Text = string.Empty;
+
+                // Adia o aviso/abertura para quando esta janela ja estiver visivel.
+                if (promptIfEmpty)
+                    BeginInvoke(new Action(PromptAiSetup));
+            }
         }
         catch (Exception ex)
         {
@@ -112,10 +124,56 @@ public partial class RulesForm : AppForm
         }
     }
 
+    /// <summary>
+    /// Mostra o aviso de que nenhuma IA esta pronta e abre a tela onde as API keys
+    /// e os testes de chamada sao configurados. Ao fechar, recarrega a lista.
+    /// </summary>
+    private void PromptAiSetup()
+    {
+        Notify(
+            "Nenhuma IA pronta para uso. Cadastre a API key e teste a chamada na tela de Inteligência Artificial.",
+            UiTheme.Danger);
+
+        using var form = new AiProvidersForm();
+        form.ShowDialog(this);
+
+        LoadProviders(promptIfEmpty: false);
+    }
+
     private AiProviderConfig? CurrentProvider()
         => cboProvider.SelectedIndex >= 0 && cboProvider.SelectedIndex < _providers.Count
             ? _providers[cboProvider.SelectedIndex]
             : null;
+
+    private void OnProviderChanged(object? sender, EventArgs e) => LoadModelOptions();
+
+    /// <summary>
+    /// Lista os modelos do provedor selecionado e deixa marcado o modelo padrao
+    /// definido na tela de Inteligencia Artificial.
+    /// </summary>
+    private void LoadModelOptions()
+    {
+        var provider = CurrentProvider();
+
+        cboModel.Items.Clear();
+
+        if (provider is null)
+            return;
+
+        try
+        {
+            _models = AppServices.Current.Catalog.ForProvider(provider);
+
+            foreach (var model in _models.Select(m => m.ModelId).Distinct(StringComparer.OrdinalIgnoreCase))
+                cboModel.Items.Add(model);
+
+            cboModel.Text = AppServices.Current.Providers.ModelFor(provider);
+        }
+        catch (Exception ex)
+        {
+            Notify("Falha ao listar os modelos: " + ex.Message, UiTheme.Danger);
+        }
+    }
 
     // ---------------- Carga ----------------
 
@@ -363,7 +421,7 @@ public partial class RulesForm : AppForm
 
         if (provider is null)
         {
-            UiTheme.Warn(this, "Cadastre e teste uma IA na tela de Inteligência Artificial.");
+            PromptAiSetup();
             return;
         }
 
@@ -391,9 +449,11 @@ public partial class RulesForm : AppForm
         SetBusy(true);
         UiTheme.BeginWait(this, $"{provider.Display} preparando a geração das regras...");
 
-        // Respeita o modelo padrao definido na tela de Inteligencia Artificial quando
-        // este for o provedor padrao das telas.
-        var model = AppServices.Current.Providers.ModelFor(provider);
+        // Usa o modelo escolhido no combo; se estiver vazio, cai no padrao do provedor.
+        var model = cboModel.Text.Trim();
+
+        if (model.Length == 0)
+            model = AppServices.Current.Providers.ModelFor(provider);
 
         try
         {
@@ -460,6 +520,7 @@ public partial class RulesForm : AppForm
     {
         Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
         cboProvider.Enabled = !busy;
+        cboModel.Enabled = !busy;
         txtFolder.Enabled = !busy;
         btnPickFolder.Enabled = !busy;
         btnGenerate.Enabled = !busy;
