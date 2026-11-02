@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AskMyBase — Documentação</title>
+  <style>
+    :root {
+      --accent: #1f4e79;
+      --accent-soft: #eaf1f8;
+      --text: #1f2933;
+      --muted: #5b6b7b;
+      --border: #d7dee6;
+      --bg: #f4f6f9;
+      --card: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.6;
+    }
+
+    header.top {
+      background: var(--accent);
+      color: #fff;
+      padding: 22px 32px;
+    }
+
+    header.top h1 { margin: 0; font-size: 26px; letter-spacing: .3px; }
+    header.top p { margin: 6px 0 0; opacity: .9; font-size: 14px; }
+
+    .layout {
+      display: flex;
+      align-items: flex-start;
+      max-width: 1180px;
+      margin: 24px auto;
+      gap: 24px;
+      padding: 0 20px;
+    }
+
+    nav.side {
+      flex: 0 0 250px;
+      position: sticky;
+      top: 20px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 12px;
+    }
+
+    nav.side h2 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+      color: var(--muted);
+      margin: 4px 8px 10px;
+    }
+
+    nav.side a {
+      display: block;
+      padding: 7px 10px;
+      color: var(--text);
+      text-decoration: none;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+
+    nav.side a:hover { background: var(--accent-soft); color: var(--accent); }
+
+    main { flex: 1 1 auto; min-width: 0; }
+
+    section.card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 22px 26px;
+      margin-bottom: 20px;
+    }
+
+    section.card h2 {
+      margin: 0 0 12px;
+      font-size: 21px;
+      color: var(--accent);
+      border-bottom: 2px solid var(--accent-soft);
+      padding-bottom: 8px;
+    }
+
+    section.card h3 {
+      font-size: 16px;
+      margin: 20px 0 8px;
+    }
+
+    ul, ol { padding-left: 22px; }
+    li { margin: 5px 0; }
+
+    code {
+      background: #eef2f6;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+    }
+
+    .note {
+      background: var(--accent-soft);
+      border-left: 4px solid var(--accent);
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin: 14px 0;
+      font-size: 14px;
+    }
+
+    .steps { counter-reset: step; list-style: none; padding-left: 0; }
+    .steps li {
+      position: relative;
+      padding-left: 40px;
+      margin: 10px 0;
+    }
+    .steps li::before {
+      counter-increment: step;
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 26px;
+      height: 26px;
+      background: var(--accent);
+      color: #fff;
+      border-radius: 50%;
+      text-align: center;
+      line-height: 26px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+    th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
+    th { background: var(--accent-soft); }
+
+    footer.bot {
+      max-width: 1180px;
+      margin: 8px auto 40px;
+      padding: 16px 26px;
+      color: var(--muted);
+      font-size: 13px;
+      border-top: 1px solid var(--border);
+    }
+
+    footer.bot a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <h1>AskMyBase — Documentação</h1>
+    <p>Conexões multi-banco, estrutura, regras e análises com Inteligência Artificial.</p>
+  </header>
+
+  <div class="layout">
+    <nav class="side">
+      <h2>Conteúdo</h2>
+      <a href="#visao">Visão geral</a>
+      <a href="#inicio">Primeiros passos</a>
+      <a href="#conexoes">Conexões</a>
+      <a href="#estrutura">Estrutura</a>
+      <a href="#regras">Regras</a>
+      <a href="#perguntas">Perguntas</a>
+      <a href="#ia">Inteligência Artificial</a>
+      <a href="#codigo">Código-fonte</a>
+      <a href="#pdf">Relatórios em PDF</a>
+      <a href="#admin">Administração</a>
+      <a href="#backup">Backup e segurança</a>
+      <a href="#links">Sobre e links</a>
+    </nav>
+
+    <main>
+      <section class="card" id="visao">
+        <h2>Visão geral</h2>
+        <p>
+          O <strong>AskMyBase</strong> é um aplicativo desktop para conectar a múltiplos bancos de dados,
+          ler a estrutura, gerar regras a partir da estrutura e do código-fonte e responder a perguntas
+          em linguagem natural usando Inteligência Artificial.
+        </p>
+        <p>Bancos suportados:</p>
+        <table>
+          <tr><th>Tipo</th><th>Modelo</th><th>Observação</th></tr>
+          <tr><td>MySQL / MariaDB</td><td>Relacional</td><td>Gera e executa SQL</td></tr>
+          <tr><td>PostgreSQL</td><td>Relacional</td><td>Gera e executa SQL</td></tr>
+          <tr><td>SQL Server</td><td>Relacional</td><td>Gera e executa SQL</td></tr>
+          <tr><td>SQLite</td><td>Relacional</td><td>Arquivo local</td></tr>
+          <tr><td>MongoDB</td><td>NoSQL</td><td>Responde sem gerar SQL</td></tr>
+          <tr><td>Firebase / Firestore</td><td>NoSQL</td><td>Responde sem gerar SQL</td></tr>
+        </table>
+        <div class="note">
+          Em bancos NoSQL (MongoDB e Firestore) a IA responde diretamente, com base na estrutura
+          e nas regras, sem gerar comandos SQL.
+        </div>
+      </section>
+
+      <section class="card" id="inicio">
+        <h2>Primeiros passos</h2>
+        <p>
+          Todo o conteúdo local (conexões, regras, perguntas, chaves e histórico) fica em um banco
+          SQLite criptografado (SQLCipher), protegido por uma <strong>senha mestra</strong>.
+        </p>
+        <ol class="steps">
+          <li>Na primeira abertura, defina a senha mestra. Ela protege o banco local da aplicação.</li>
+          <li>Cadastre uma IA na tela <strong>Inteligência Artificial</strong> e teste a conexão.</li>
+          <li>Crie uma <strong>Conexão</strong> com os dados do banco que será analisado.</li>
+          <li>Na tela <strong>Estrutura</strong>, clique em <em>Ler e resumir</em> para a IA interpretar o banco.</li>
+          <li>Crie as <strong>Regras</strong> a partir da estrutura e do código-fonte.</li>
+          <li>Abra <strong>Perguntas</strong> e faça suas perguntas em linguagem natural.</li>
+        </ol>
+        <div class="note">
+          Guarde bem a senha mestra. Sem ela não é possível abrir o banco local da aplicação.
+        </div>
+      </section>
+
+      <section class="card" id="conexoes">
+        <h2>Conexões</h2>
+        <p>
+          A tela <strong>Conexões</strong> é a página inicial. À esquerda fica a lista de conexões
+          cadastradas; à direita, os dados da conexão escolhida.
+        </p>
+        <ul>
+          <li><strong>Nova</strong> — cadastra uma conexão informando tipo, servidor, porta, banco(s) e credenciais.</li>
+          <li><strong>Editar</strong> — altera os dados da conexão selecionada.</li>
+          <li><strong>Duplicar</strong> — cria uma cópia para agilizar conexões semelhantes.</li>
+          <li><strong>Excluir</strong> — remove a conexão e o que pertence a ela.</li>
+          <li><strong>Testar</strong> — valida as credenciais e o acesso ao banco.</li>
+        </ul>
+        <p>
+          Cada conexão tem suas próprias regras, perguntas, pastas de código-fonte e o resumo da
+          estrutura.
+        </p>
+      </section>
+
+      <section class="card" id="estrutura">
+        <h2>Estrutura</h2>
+        <p>
+          A tela <strong>Estrutura</strong> lê o banco diretamente da conexão selecionada — tabelas,
+          colunas, chaves primárias e relacionamentos (chaves estrangeiras). Em vez de exibir apenas a
+          lista, a estrutura é enviada à IA, que devolve um resumo analítico: visão geral, entidades
+          principais, relacionamentos, regras de negócio implícitas, riscos e recomendações.
+        </p>
+        <ul>
+          <li><strong>Ler e resumir</strong> — lê a estrutura atual e gera o resumo com a IA escolhida.</li>
+          <li><strong>Gerar PDF</strong> — salva o resumo da estrutura em um arquivo PDF.</li>
+        </ul>
+        <div class="note">
+          O resumo fica guardado na conexão e é reaproveitado. Use <em>Ler e resumir</em> sempre que o
+          banco mudar.
+        </div>
+      </section>
+
+      <section class="card" id="regras">
+        <h2>Regras</h2>
+        <p>
+          As <strong>Regras</strong> orientam a IA sobre como interpretar o banco. Elas podem ser
+          criadas de duas formas:
+        </p>
+        <ul>
+          <li><strong>A partir da estrutura</strong> — a IA analisa o resumo da estrutura e propõe regras técnicas.</li>
+          <li><strong>A partir do código-fonte</strong> — a IA lê a pasta do projeto e extrai regras de negócio.</li>
+        </ul>
+        <p>
+          Também é possível escrever regras manualmente. Cada regra pode ser ativada ou desativada, e
+          a tela usa o provedor e o modelo padrão definidos na tela de Inteligência Artificial.
+        </p>
+        <div class="note">
+          Para executar perguntas, a conexão precisa de pelo menos uma regra ativa: é com base nelas
+          que a IA responde.
+        </div>
+      </section>
+
+      <section class="card" id="perguntas">
+        <h2>Perguntas</h2>
+        <p>
+          Na tela <strong>Perguntas</strong> você pergunta em linguagem natural e a IA responde
+          seguindo as regras da conexão:
+        </p>
+        <ol class="steps">
+          <li>Em bancos relacionais, a IA gera a consulta SQL com base na estrutura e nas regras.</li>
+          <li>A consulta é executada no banco e o resultado é devolvido.</li>
+          <li>Em bancos NoSQL, a IA responde diretamente, sem SQL.</li>
+          <li>A resposta é salva na lista de perguntas da conexão.</li>
+        </ol>
+        <ul>
+          <li><strong>Gerar PDF</strong> — exporta a pergunta, a resposta e uma tabela com os dados retornados.</li>
+        </ul>
+      </section>
+
+      <section class="card" id="ia">
+        <h2>Inteligência Artificial</h2>
+        <p>
+          A tela <strong>Inteligência Artificial</strong> cadastra os provedores que respondem às
+          análises. Cada provedor pode ser usado por API HTTP ou pelo binário local do Claude Code (CLI).
+        </p>
+        <ul>
+          <li><strong>Claude Code</strong> (Anthropic)</li>
+          <li><strong>ChatGPT</strong> (OpenAI)</li>
+          <li><strong>DeepSeek</strong></li>
+          <li><strong>Provedor personalizado</strong> (API compatível com OpenAI)</li>
+        </ul>
+        <p>
+          Defina um <strong>provedor padrão</strong> e um <strong>modelo padrão</strong>: as demais
+          telas passam a usar essa escolha automaticamente.
+        </p>
+      </section>
+
+      <section class="card" id="codigo">
+        <h2>Código-fonte</h2>
+        <p>
+          O <strong>código-fonte</strong> complementa a estrutura do banco. Informe a pasta do projeto
+          e o AskMyBase lê os arquivos, monta um resumo e envia à IA para extrair regras de negócio
+          que não aparecem no banco.
+        </p>
+      </section>
+
+      <section class="card" id="pdf">
+        <h2>Relatórios em PDF</h2>
+        <p>
+          Perguntas respondidas e o resumo da estrutura podem ser exportados em PDF. O cabeçalho de
+          todos os relatórios identifica <strong>sobre qual conexão e banco de dados</strong> o
+          arquivo foi gerado:
+        </p>
+        <ul>
+          <li>Conexão</li>
+          <li>Banco de dados</li>
+          <li>Tipo (MySQL, PostgreSQL, SQL Server, MongoDB, Firestore, SQLite)</li>
+          <li>Servidor</li>
+          <li>Data dos dados</li>
+        </ul>
+      </section>
+
+      <section class="card" id="admin">
+        <h2>Administração</h2>
+        <p>A tela <strong>Administração</strong> reúne as configurações do aplicativo:</p>
+        <ul>
+          <li><strong>Banco de dados local</strong> — pasta de dados, contagem de registros e acesso aos arquivos.</li>
+          <li><strong>Aparência</strong> — paleta visual das janelas.</li>
+          <li><strong>Segurança</strong> — senha mestra e opção de lembrá-la neste computador.</li>
+          <li><strong>Empresa</strong> — nome e logotipo que aparecem no cabeçalho dos PDFs.</li>
+          <li><strong>Backup</strong> — gera um arquivo de backup do banco local.</li>
+        </ul>
+      </section>
+
+      <section class="card" id="backup">
+        <h2>Backup e segurança</h2>
+        <ul>
+          <li>O banco local é criptografado com SQLCipher e protegido pela senha mestra.</li>
+          <li>Use <strong>Backup</strong> para gerar uma cópia do banco local com segurança.</li>
+          <li>Para restaurar, feche o aplicativo e substitua o arquivo do banco pela cópia de backup.</li>
+          <li>A senha lembrada é guardada com a proteção DPAPI do Windows, no próprio usuário.</li>
+        </ul>
+        <div class="note">
+          Se a senha mestra for esquecida, não será possível abrir o banco local da aplicação.
+        </div>
+      </section>
+
+      <section class="card" id="links">
+        <h2>Sobre e links</h2>
+        <p>
+          O AskMyBase é desenvolvido pela <strong>Microed Sistemas</strong> — empresa de tecnologia
+          focada em soluções digitais para educação, gestão financeira e inteligência artificial.
+        </p>
+        <ul>
+          <li>Site: <a href="https://microed.com.br" target="_blank" rel="noopener">https://microed.com.br</a></li>
+          <li>Contato: <a href="https://microed.com.br/#contact" target="_blank" rel="noopener">https://microed.com.br/#contact</a></li>
+          <li>E-mail: <a href="mailto:microedonline@gmail.com">microedonline@gmail.com</a></li>
+        </ul>
+      </section>
+    </main>
+  </div>
+
+  <footer class="bot">
+    AskMyBase — documentação da aplicação.
+    <a href="https://microed.com.br">microed.com.br</a> ·
+    <a href="https://microed.com.br/#contact">Contato</a>
+  </footer>
+</body>
+</html>

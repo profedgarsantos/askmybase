@@ -1,5 +1,4 @@
 # Saidas de build do .NET (nao versionar)
-bin/
 obj/
 
 # Configuracoes locais do Visual Studio
