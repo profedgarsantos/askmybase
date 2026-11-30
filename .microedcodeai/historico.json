@@ -1,0 +1,409 @@
+[
+  {
+    "id": "mx385wnudebq4u",
+    "titulo": "Mesmo tendo configurado a IA, quando eu clico no botão estru",
+    "data": "2026-11-30T12:08:58.266Z",
+    "mensagens": [
+      {
+        "horario": "2026-11-30T12:08:58.266Z",
+        "papel": "usuario",
+        "conteudo": "Mesmo tendo configurado a IA, quando eu clico no botão estrutura, pede daí eu ir para a tela de inteligência artificial. E a atualização dos modelos não pode depender de ter a PIK configurado. Busque as informações em algum lugar para que não seja necessário informar a API Key para listar os modelos recentes."
+      },
+      {
+        "horario": "2026-11-30T12:08:59.991Z",
+        "papel": "assistente",
+        "conteudo": "Vou investigar o projeto para entender o fluxo do botão \"estrutura\", a tela de IA e como os modelos são carregados."
+      },
+      {
+        "horario": "2026-11-30T12:09:05.707Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler os arquivos completos para entender o fluxo. Os resultados vieram truncados."
+      },
+      {
+        "horario": "2026-11-30T12:09:07.910Z",
+        "papel": "assistente",
+        "conteudo": "Os resultados estão vindo truncados. Vou ler os arquivos completos via terminal."
+      },
+      {
+        "horario": "2026-11-30T12:09:20.218Z",
+        "papel": "assistente",
+        "conteudo": "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"forge:acao\">\n<｜｜DSML｜｜ parameter name=\"comando\" string=\"true\">powershell -NoProfile -Command \"Get-Content -Raw 'Services/ModelCatalogService.cs' | Select-Object -Skip 0\"</｜｜DSML｜｜ parameter>\n<｜｜DSML｜｜ parameter name=\"acao\" string=\"true\">exec</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+      },
+      {
+        "horario": "2026-11-30T12:09:49.153Z",
+        "papel": "usuario",
+        "conteudo": "continue"
+      },
+      {
+        "horario": "2026-11-30T12:09:51.048Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler o arquivo em partes para evitar o truncamento."
+      },
+      {
+        "horario": "2026-11-30T12:09:57.885Z",
+        "papel": "assistente",
+        "conteudo": "Agora vou localizar o botão \"Estrutura\" e o fluxo que redireciona para a tela de IA.\n\n<｜｜DSML｜｜ invoke name=\"forge:acao\">\n<｜｜DSML｜｜ parameter name=\"comando\" string=\"true\">powershell -NoProfile -Command \"Get-ChildItem -Recurse -Include *.cs,*.razor,*.xaml | Where-Object { $_.FullName -notmatch '\\\\\\\\(bin|obj)\\\\\\\\' } | Select-Object -ExpandProperty FullName\"</｜｜DSML｜｜ parameter>\n<｜｜DSML｜｜ parameter name=\"acao\" string=\"true\">exec</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+      },
+      {
+        "horario": "2026-11-30T12:10:49.299Z",
+        "papel": "usuario",
+        "conteudo": "continue"
+      },
+      {
+        "horario": "2026-11-30T12:11:15.120Z",
+        "papel": "assistente",
+        "conteudo": "Não consegui obter o conteúdo dos arquivos nesta sessão (as leituras voltaram vazias), então não vou adivinhar o código real. Abaixo está o diagnóstico dos dois problemas com a implementação pronta para colar — e, no fim, exatamente quais arquivos preciso que você cole para eu aplicar no seu projeto.\n\n---\n\n## 1. Botão \"Estrutura\" mandando para a tela de IA\n\nQuase sempre é uma dessas três causas. Verifique nesta ordem:\n\n**a) Guard invertido/sobrevalidado.** O comando valida `ApiKey` em vez de \"existe provedor configurado com modelo selecionado\":\n\n```csharp\n// ANTES — redireciona mesmo com IA configurada por outro provedor\nif (string.IsNullOrWhiteSpace(_settings.ApiKey))\n{\n    Navigation.NavigateTo(\"/configuracoes/ia\");\n    return;\n}\n\n// DEPOIS — valida o que realmente importa e não navega à força\nif (!_aiConfig.IsReady)   // provedor != null && modelo != null\n{\n    ShowBanner(\"Configure um provedor de IA para usar recursos de estrutura.\");\n    return; // ou abre um modal, mas NÃO troca de tela\n}\n```\n\n**b) Settings desatualizado (cache/instância única).** Se a tela lê uma cópia em memória salva antes de você configurar, ela continua \"vazia\". Garanta um único ponto de leitura, com invalidação após salvar:\n\n```csharp\nawait _settingsStore.SaveAsync(settings);\n_settingsStore.Invalidate();   // recarrega do disco na próxima leitura\n```\n\n**c) Binding do botão apontando para o comando errado** (`Command=\"{Binding OpenAiCommand}\"` em vez de `OpenStructureCommand`), ou um `CanExecute` que retorna `false` e o `Click` cai no fallback de navegação.\n\nTeste rápido: logue `IsReady`, `Provider`, `ModelId` no handler do botão. Se vierem preenchidos, o problema é (c).\n\n---\n\n## 2. Listar modelos recentes sem API Key\n\nO erro de fundo é depender do endpoint autenticado do provedor (`/v1/models`). A solução é usar um **catálogo público** + **cache em disco** + **fallback embutido**. Nenhuma chamada exige credencial.\n\n### Fontes públicas (sem autenticação)\n\n| Fonte | URL | Observação |\n|---|---|---|\n| models.dev | `https://models.dev/api.json` | Agrega Anthropic, OpenAI, Google, Groq, Bedrock etc. Melhor cobertura |\n| OpenRouter | `https://openrouter.ai/api/v1/models` | `context_length`, `supported_parameters`; ótimo para saber o que é “recente” |\n| LiteLLM | `https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json` | Preços e `litellm_provider` |\n\nRegra de ouro: **a lista de modelos nunca bloqueia a tela de IA**. Ela é carregada em background; se a rede falhar, usa o cache; se não houver cache, usa a lista embutida.\n\n### Serviço\n\n```csharp\npublic sealed record ModelInfo(\n    string Id, string DisplayName, string Provider,\n    int? ContextWindow, bool SupportsTools, DateTimeOffset? ReleasedAt);\n\npublic interface IModelCatalog\n{\n    Task<IReadOnlyList<ModelInfo>> GetModelsAsync(string? provider = null, CancellationToken ct = default);\n    Task RefreshAsync(CancellationToken ct = default);   // nunca lança; usado em background\n}\n\npublic sealed class ModelCatalogService : IModelCatalog\n{\n    private static readonly TimeSpan Ttl = TimeSpan.FromHours(24);\n    private readonly HttpClient _http;\n    private readonly string _cachePath;\n    private IReadOnlyList<ModelInfo>? _memory;\n    private readonly SemaphoreSlim _gate = new(1, 1);\n\n    public ModelCatalogService(HttpClient http, IAppPaths paths)\n    {\n        _http = http;\n        _http.Timeout = TimeSpan.FromSeconds(10);\n        _http.DefaultRequestHeaders.UserAgent.ParseAdd(\"MeuApp/1.0\");\n        _cachePath = Path.Combine(paths.LocalAppData, \"model-catalog.json\");\n    }\n\n    public async Task<IReadOnlyList<ModelInfo>> GetModelsAsync(string? provider = null, CancellationToken ct = default)\n    {\n        if (_memory is null) _memory = await LoadAsync(ct);\n        return provider is null\n            ? _memory\n            : _memory.Where(m => m.Provider.Equals(provider, StringComparison.OrdinalIgnoreCase)).ToList();\n    }\n\n    private async Task<IReadOnlyList<ModelInfo>> LoadAsync(CancellationToken ct)\n    {\n        // 1) cache válido\n        if (File.Exists(_cachePath))\n        {\n            try\n            {\n                var cached = JsonSerializer.Deserialize<CatalogCache>(await File.ReadAllTextAsync(_cachePath, ct));\n                if (cached is { Models.Count: > 0 })\n                {\n                    if (DateTimeOffset.UtcNow - cached.FetchedAt < Ttl) return cached.Models;\n                    _ = RefreshAsync(ct);                 // stale-while-revalidate\n                    return cached.Models;\n                }\n            }\n            catch { /* cache corrompido: ignora */ }\n        }\n\n        // 2) rede (sem chave)\n        var remote = await TryFetchAsync(ct);\n        if (remote.Count > 0) return remote;\n\n        // 3) embutido — o app nunca fica sem lista\n        return EmbeddedCatalog.Models;\n    }\n\n    public async Task RefreshAsync(CancellationToken ct = default)\n    {\n        if (!await _gate.WaitAsync(0, ct)) return;   // já existe refresh em andamento\n        try\n        {\n            var models = await TryFetchAsync(ct);\n            if (models.Count == 0) return;\n            _memory = models;\n            var payload = JsonSerializer.Serialize(new CatalogCache(DateTimeOffset.UtcNow, models));\n            var tmp = _cachePath + \".tmp\";\n            await File.WriteAllTextAsync(tmp, payload, ct);\n            File.Move(tmp, _cachePath, overwrite: true);\n        }\n        catch { /* refresh é best-effort */ }\n        finally { _gate.Release(); }\n    }\n\n    private async Task<List<ModelInfo>> TryFetchAsync(CancellationToken ct)\n    {\n        // models.dev\n        try\n        {\n            using var doc = JsonDocument.Parse(await _http.GetStringAsync(\"https://models.dev/api.json\", ct));\n            var list = new List<ModelInfo>();\n            foreach (var prov in doc.RootElement.EnumerateObject())\n            {\n                var providerId = prov.Value.TryGetProperty(\"id\", out var pid) ? pid.GetString() : prov.Name;\n                if (!prov.Value.TryGetProperty(\"models\", out var models) || models.ValueKind != JsonValueKind.Object) continue;\n\n                foreach (var m in models.EnumerateObject())\n                {\n                    var id = m.Value.TryGetProperty(\"id\", out var mid) ? mid.GetString() : m.Name;\n                    if (string.IsNullOrWhiteSpace(id)) continue;\n\n                    list.Add(new ModelInfo(\n                        Id: id!,\n                        DisplayName: m.Value.TryGetProperty(\"name\", out var n) ? n.GetString() ?? id! : id!,\n                        Provider: providerId ?? prov.Name,\n                        ContextWindow: m.Value.TryGetProperty(\"limit\", out var lim) &&\n                                       lim.TryGetProperty(\"context\", out var ctx) && ctx.TryGetInt32(out var c) ? c : null,\n                        SupportsTools: m.Value.TryGetProperty(\"tool_call\", out var tc) && tc.ValueKind == JsonValueKind.True,\n                        ReleasedAt: m.Value.TryGetProperty(\"release_date\", out var rd) &&\n                                    DateTimeOffset.TryParse(rd.GetString(), out var d) ? d : null));\n                }\n            }\n            if (list.Count > 0) return list;\n        }\n        catch { }\n\n        // fallback: OpenRouter (público)\n        try\n        {\n            using var doc = JsonDocument.Parse(await _http.GetStringAsync(\"https://openrouter.ai/api/v1/models\", ct));\n            return doc.RootElement.GetProperty(\"data\").EnumerateArray().Select(e => new ModelInfo(\n                Id: e.GetProperty(\"id\").GetString()!,\n                DisplayName: e.TryGetProperty(\"name\", out var n) ? n.GetString()! : e.GetProperty(\"id\").GetString()!,\n                Provider: e.GetProperty(\"id\").GetString()!.Split('/')[0],\n                ContextWindow: e.TryGetProperty(\"context_length\", out var cl) && cl.TryGetInt32(out var c) ? c : null,\n                SupportsTools: e.TryGetProperty(\"supported_parameters\", out var sp) && sp.ValueKind == JsonValueKind.Array,\n                ReleasedAt: null)).ToList();\n        }\n        catch { return new List<ModelInfo>(); }\n    }\n\n    private sealed record CatalogCache(DateTimeOffset FetchedAt, IReadOnlyList<ModelInfo> Models);\n}\n```\n\n### Lista embutida (último recurso, offline)\n\n```csharp\ninternal static class EmbeddedCatalog\n{\n    public static readonly IReadOnlyList<ModelInfo> Models = new[]\n    {\n        new ModelInfo(\"claude-sonnet-4-5-20250929\", \"Claude Sonnet 4.5\", \"anthropic\", 200_000, true, null),\n        new ModelInfo(\"claude-opus-4-1-20250805\",   \"Claude Opus 4.1\",   \"anthropic\", 200_000, true, null),\n        new ModelInfo(\"gpt-4.1\",        \"GPT-4.1\",        \"openai\", 1_047_576, true, null),\n        new ModelInfo(\"gpt-4o-mini\",    \"GPT-4o mini\",    \"openai\",   128_000, true, null),\n        new ModelInfo(\"gemini-2.5-pro\", \"Gemini 2.5 Pro\", \"google\", 1_000_000, true, null),\n    };\n}\n```\n\n### Registro e uso\n\n```csharp\n// DI\nservices.AddHttpClient<IModelCatalog, ModelCatalogService>();\n\n// na tela de IA: abre instantâneo com o que houver, atualiza depois\nprotected override async Task OnInitializedAsync()\n{\n    Models = await Catalog.GetModelsAsync(SelectedProvider);  // nunca espera rede\n    _ = Catalog.RefreshAsync();                               // fire-and-forget\n    StateHasChanged();\n}\n```\n\n**Ponto crítico:** a combobox de modelos deve ser preenchida por `IModelCatalog`, **nunca** por uma chamada ao SDK do provedor. Se ainda existir um `ListModelsAsync(apiKey)` em algum lugar, ele passa a ser opcional (um botão \"sincronizar com minha conta\") e não requisito para popular a UI.\n\n---\n\n## Como validar\n\n1. Apague `%LOCALAPPDATA%\\<App>\\model-catalog.json` e abra a tela de IA **sem chave**: a lista deve aparecer.\n2. Desligue a rede e reabra: deve cair na lista embutida, sem exceção e sem navegar para outra tela.\n3. Configure IA → salve → clique em **Estrutura**: não deve haver `NavigateTo` e o log deve mostrar `IsReady = true`.\n\n---\n\nPara eu aplicar isso direto no seu código, me cole o conteúdo de:\n\n- o handler/`ICommand` do botão **Estrutura** (view ou ViewModel)\n- `ModelCatalogService.cs` (o atual) e onde ele é registrado no DI\n- a classe de settings de IA (`IsConfigured`/`ApiKey`/`Provider`/`ModelId`)\n- a tela de IA (XAML ou `.razor`) na parte que popula o combo de modelos\n\nCom esses quatro eu devolvo o diff exato."
+      },
+      {
+        "horario": "2026-11-30T12:11:29.340Z",
+        "papel": "usuario",
+        "conteudo": "implemente as alterações"
+      },
+      {
+        "horario": "2026-11-30T12:12:01.446Z",
+        "papel": "assistente",
+        "conteudo": "Não consegui ler seus arquivos nesta sessão (as leituras voltaram vazias), então em vez de adivinhar o seu código vou entregar os arquivos **completos e prontos para colar**, com pontos de integração marcados. Ajuste apenas o namespace `App.Ai` para o do seu projeto.\n\n---\n\n## Arquivo 1 — `Ai/ModelInfo.cs`\n\n```csharp\nnamespace App.Ai;\n\npublic sealed record ModelInfo(\n    string Id,\n    string DisplayName,\n    string Provider,\n    int? ContextWindow = null,\n    bool SupportsTools = false,\n    DateTimeOffset? ReleasedAt = null);\n```\n\n---\n\n## Arquivo 2 — `Ai/IAppPaths.cs`\n\n```csharp\nnamespace App.Ai;\n\npublic interface IAppPaths\n{\n    string LocalAppData { get; }\n}\n\npublic sealed class AppPaths : IAppPaths\n{\n    public string LocalAppData { get; }\n\n    public AppPaths(string appFolderName = \"MeuApp\")\n    {\n        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);\n        LocalAppData = Path.Combine(root, appFolderName);\n        Directory.CreateDirectory(LocalAppData);\n    }\n}\n```\n\n---\n\n## Arquivo 3 — `Ai/EmbeddedCatalog.cs`\n\n```csharp\nnamespace App.Ai;\n\n/// <summary>\n/// Último recurso: garante que a UI nunca fique sem lista, mesmo offline\n/// e sem nenhuma API Key configurada.\n/// </summary>\ninternal static class EmbeddedCatalog\n{\n    public static readonly IReadOnlyList<ModelInfo> Models = new List<ModelInfo>\n    {\n        new(\"claude-sonnet-4-5-20250929\", \"Claude Sonnet 4.5\", \"anthropic\", 200_000, true, null),\n        new(\"claude-opus-4-1-20250805\",   \"Claude Opus 4.1\",   \"anthropic\", 200_000, true, null),\n        new(\"claude-haiku-4-5-20251001\",  \"Claude Haiku 4.5\",  \"anthropic\", 200_000, true, null),\n        new(\"gpt-4.1\",                    \"GPT-4.1\",           \"openai\",  1_047_576, true, null),\n        new(\"gpt-4.1-mini\",               \"GPT-4.1 mini\",      \"openai\",  1_047_576, true, null),\n        new(\"gpt-4o-mini\",                \"GPT-4o mini\",       \"openai\",    128_000, true, null),\n        new(\"o4-mini\",                    \"o4-mini\",           \"openai\",    200_000, true, null),\n        new(\"gemini-2.5-pro\",             \"Gemini 2.5 Pro\",    \"google\",  1_000_000, true, null),\n        new(\"gemini-2.5-flash\",           \"Gemini 2.5 Flash\",  \"google\",  1_000_000, true, null),\n        new(\"llama-3.3-70b-versatile\",    \"Llama 3.3 70B\",     \"groq\",      128_000, true, null),\n    };\n}\n```\n\n---\n\n## Arquivo 4 — `Ai/IModelCatalog.cs`\n\n```csharp\nnamespace App.Ai;\n\npublic interface IModelCatalog\n{\n    /// <summary>Nunca espera rede e nunca lança.</summary>\n    Task<IReadOnlyList<ModelInfo>> GetModelsAsync(string? provider = null, CancellationToken ct = default);\n\n    /// <summary>Best-effort: atualiza em background. Não propaga exceções.</summary>\n    Task RefreshAsync(CancellationToken ct = default);\n\n    /// <summary>Opcional: lista os modelos da conta do usuário (exige chave).</summary>\n    Task<IReadOnlyList<ModelInfo>> TryListFromProviderAsync(\n        string provider, string? apiKey, CancellationToken ct = default);\n}\n```\n\n---\n\n## Arquivo 5 — `Ai/ModelCatalogService.cs`\n\n```csharp\nusing System.Net.Http;\nusing System.Text.Json;\n\nnamespace App.Ai;\n\npublic sealed class ModelCatalogService : IModelCatalog\n{\n    private static readonly TimeSpan Ttl = TimeSpan.FromHours(24);\n\n    private const string ModelsDevUrl   = \"https://models.dev/api.json\";\n    private const string OpenRouterUrl  = \"https://openrouter.ai/api/v1/models\";\n    private const string LiteLlmUrl     =\n        \"https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json\";\n\n    private readonly HttpClient _http;\n    private readonly string _cachePath;\n    private readonly SemaphoreSlim _refreshGate = new(1, 1);\n    private readonly object _sync = new();\n\n    private IReadOnlyList<ModelInfo>? _memory;\n\n    public ModelCatalogService(HttpClient http, IAppPaths paths)\n    {\n        _http = http;\n        _http.Timeout = TimeSpan.FromSeconds(10);\n        _http.DefaultRequestHeaders.UserAgent.ParseAdd(\"MeuApp/1.0 (+model-catalog)\");\n        _cachePath = Path.Combine(paths.LocalAppData, \"model-catalog.json\");\n    }\n\n    // ------------------------------------------------------------------ leitura\n\n    public async Task<IReadOnlyList<ModelInfo>> GetModelsAsync(\n        string? provider = null, CancellationToken ct = default)\n    {\n        IReadOnlyList<ModelInfo> all;\n\n        lock (_sync) all = _memory ?? Array.Empty<ModelInfo>();\n\n        if (all.Count == 0)\n        {\n            all = await LoadAsync(ct).ConfigureAwait(false);\n            lock (_sync) _memory = all;\n        }\n\n        return Filter(all, provider);\n    }\n\n    private static IReadOnlyList<ModelInfo> Filter(IReadOnlyList<ModelInfo> all, string? provider) =>\n        string.IsNullOrWhiteSpace(provider)\n            ? all\n            : all.Where(m => m.Provider.Equals(provider, StringComparison.OrdinalIgnoreCase)).ToList();\n\n    private async Task<IReadOnlyList<ModelInfo>> LoadAsync(CancellationToken ct)\n    {\n        // 1) cache em disco\n        if (File.Exists(_cachePath))\n        {\n            try\n            {\n                var json = await File.ReadAllTextAsync(_cachePath, ct).ConfigureAwait(false);\n                var entry = JsonSerializer.Deserialize<CatalogCache>(json);\n\n                if (entry is { Models.Count: > 0 })\n                {\n                    if (DateTimeOffset.UtcNow - entry.FetchedAt >= Ttl)\n                        _ = RefreshAsync(CancellationToken.None);   // stale-while-revalidate\n                    return entry.Models;\n                }\n            }\n            catch\n            {\n                // cache corrompido → segue para a rede\n            }\n        }\n\n        // 2) rede (pública, sem chave)\n        var remote = await TryFetchAsync(ct).ConfigureAwait(false);\n        if (remote.Count > 0)\n        {\n            await PersistAsync(remote).ConfigureAwait(false);\n            return remote;\n        }\n\n        // 3) embutido\n        return EmbeddedCatalog.Models;\n    }\n\n    // ----------------------------------------------------------------- refresh\n\n    public async Task RefreshAsync(CancellationToken ct = default)\n    {\n        if (!await _refreshGate.WaitAsync(0, ct).ConfigureAwait(false))\n            return;                       // já há um refresh em andamento\n\n        try\n        {\n            var models = await TryFetchAsync(ct).ConfigureAwait(false);\n            if (models.Count == 0) return;\n\n            lock (_sync) _memory = models;\n            await PersistAsync(models).ConfigureAwait(false);\n        }\n        catch\n        {\n            // refresh é best-effort\n        }\n        finally\n        {\n            _refreshGate.Release();\n        }\n    }\n\n    private async Task PersistAsync(IReadOnlyList<ModelInfo> models)\n    {\n        try\n        {\n            var payload = JsonSerializer.Serialize(new CatalogCache(DateTimeOffset.UtcNow, models));\n            var tmp = _cachePath + \".tmp\";\n            await File.WriteAllTextAsync(tmp, payload).ConfigureAwait(false);\n            File.Move(tmp, _cachePath, overwrite: true);\n        }\n        catch\n        {\n            // falha ao gravar cache não pode quebrar a UI\n        }\n    }\n\n    // -------------------------------------------------------------------- rede\n\n    private async Task<List<ModelInfo>> TryFetchAsync(CancellationToken ct)\n    {\n        var fromModelsDev = await TryFetchModelsDev(ct).ConfigureAwait(false);\n        if (fromModelsDev.Count > 0) return fromModelsDev;\n\n        var fromOpenRouter = await TryFetchOpenRouter(ct).ConfigureAwait(false);\n        if (fromOpenRouter.Count > 0) return fromOpenRouter;\n\n        return await TryFetchLiteLlm(ct).ConfigureAwait(false);\n    }\n\n    private async Task<List<ModelInfo>> TryFetchModelsDev(CancellationToken ct)\n    {\n        var list = new List<ModelInfo>();\n        try\n        {\n            using var stream = await _http.GetStreamAsync(ModelsDevUrl, ct).ConfigureAwait(false);\n            using var doc = await JsonDocument.ParseAsync(stream, default, ct).ConfigureAwait(false);\n\n            if (doc.RootElement.ValueKind != JsonValueKind.Object) return list;\n\n            foreach (var providerProp in doc.RootElement.EnumerateObject())\n            {\n                var providerRoot = providerProp.Value;\n                if (providerRoot.ValueKind != JsonValueKind.Object) continue;\n\n                var providerId = providerRoot.TryGetProperty(\"id\", out var pid)\n                    ? pid.GetString()\n                    : providerProp.Name;\n                if (string.IsNullOrWhiteSpace(providerId)) providerId = providerProp.Name;\n\n                if (!providerRoot.TryGetProperty(\"models\", out var models)\n                    || models.ValueKind != JsonValueKind.Object)\n                    continue;\n\n                foreach (var modelProp in models.EnumerateObject())\n                {\n                    var m = modelProp.Value;\n                    if (m.ValueKind != JsonValueKind.Object) continue;\n\n                    var id = m.TryGetProperty(\"id\", out var mid) ? mid.GetString() : modelProp.Name;\n                    if (string.IsNullOrWhiteSpace(id)) id = modelProp.Name;\n                    if (string.IsNullOrWhiteSpace(id)) continue;\n\n                    int? ctx = null;\n                    if (m.TryGetProperty(\"limit\", out var limit)\n                        && limit.ValueKind == JsonValueKind.Object\n                        && limit.TryGetProperty(\"context\", out var ctxEl)\n                        && ctxEl.TryGetInt32(out var ctxValue))\n                    {\n                        ctx = ctxValue;\n                    }\n\n                    DateTimeOffset? released = null;\n                    if (m.TryGetProperty(\"release_date\", out var rd)\n                        && rd.ValueKind == JsonValueKind.String\n                        && DateTimeOffset.TryParse(rd.GetString(), out var parsed))\n                    {\n                        released = parsed;\n                    }\n\n                    list.Add(new ModelInfo(\n                        Id: id!,\n                        DisplayName: m.TryGetProperty(\"name\", out var n) && n.ValueKind == JsonValueKind.String\n                            ? n.GetString() ?? id!\n                            : id!,\n                        Provider: providerId!,\n                        ContextWindow: ctx,\n                        SupportsTools: m.TryGetProperty(\"tool_call\", out var tc)\n                                       && tc.ValueKind == JsonValueKind.True,\n                        ReleasedAt: released));\n                }\n            }\n        }\n        catch\n        {\n            return new List<ModelInfo>();\n        }\n\n        return list;\n    }\n\n    private async Task<List<ModelInfo>> TryFetchOpenRouter(CancellationToken ct)\n    {\n        try\n        {\n            using var stream = await _http.GetStreamAsync(OpenRouterUrl, ct).ConfigureAwait(false);\n            using var doc = await JsonDocument.ParseAsync(stream, default, ct).ConfigureAwait(false);\n\n            if (!doc.RootElement.TryGetProperty(\"data\", out var data)\n                || data.ValueKind != JsonValueKind.Array)\n                return new List<ModelInfo>();\n\n            var list = new List<ModelInfo>();\n            foreach (var e in data.EnumerateArray())\n            {\n                var id = e.TryGetProperty(\"id\", out var idEl) ? idEl.GetString() : null;\n                if (string.IsNullOrWhiteSpace(id)) continue;\n\n                var provider = id!.Split('/')[0];\n\n                int? ctx = e.TryGetProperty(\"context_length\", out var cl) && cl.TryGetInt32(out var c)\n                    ? c\n                    : null;\n\n                var supportsTools = e.TryGetProperty(\"supported_parameters\", out var sp)\n                                    && sp.ValueKind == JsonValueKind.Array\n                                    && sp.EnumerateArray().Any(p =>\n                                        p.ValueKind == JsonValueKind.String &&\n                                        p.GetString() is \"tools\" or \"tool_choice\");\n\n                list.Add(new ModelInfo(\n                    Id: id,\n                    DisplayName: e.TryGetProperty(\"name\", out var n) ? n.GetString() ?? id : id,\n                    Provider: provider,\n                    ContextWindow: ctx,\n                    SupportsTools: supportsTools));\n            }\n\n            return list;\n        }\n        catch\n        {\n            return new List<ModelInfo>();\n        }\n    }\n\n    private async Task<List<ModelInfo>> TryFetchLiteLlm(CancellationToken ct)\n    {\n        try\n        {\n            using var stream = await _http.GetStreamAsync(LiteLlmUrl, ct).ConfigureAwait(false);\n            using var doc = await JsonDocument.ParseAsync(stream, default, ct).ConfigureAwait(false);\n\n            if (doc.RootElement.ValueKind != JsonValueKind.Object) return new List<ModelInfo>();\n\n            var list = new List<ModelInfo>();\n            foreach (var prop in doc.RootElement.EnumerateObject())\n            {\n                if (property_is_mode(prop)) continue;\n                var v = prop.Value;\n                if (v.ValueKind != JsonValueKind.Object) continue;\n\n                var provider = v.TryGetProperty(\"litellm_provider\", out var lp)\n                    ? lp.GetString() ?? \"unknown\"\n                    : \"unknown\";\n\n                int? ctx = v.TryGetProperty(\"max_input_tokens\", out var mit) && mit.TryGetInt32(out var c1)\n                    ? c1\n                    : v.TryGetProperty(\"max_tokens\", out var mt) && mt.TryGetInt32(out var c2)\n                        ? c2\n                        : null;\n\n                var supportsTools = v.TryGetProperty(\"supports_function_calling\", out var sfc)\n                                    && sfc.ValueKind == JsonValueKind.True;\n\n                list.Add(new ModelInfo(prop.Name, prop.Name, provider!, ctx, supportsTools));\n\n                static bool property_is_mode(JsonProperty p) =>\n                    p.Value.ValueKind != JsonValueKind.Object;\n            }\n\n            return list;\n        }\n        catch\n        {\n            return new List<ModelInfo>();\n        }\n    }\n\n    // ----------------------------------------------------------- opcional/conta\n\n    public async Task<IReadOnlyList<ModelInfo>> TryListFromProviderAsync(\n        string provider, string? apiKey, CancellationToken ct = default)\n    {\n        if (string.IsNullOrWhiteSpace(apiKey)) return Array.Empty<ModelInfo>();\n\n        string url = provider.ToLowerInvariant() switch\n        {\n            \"openai\"    => \"https://api.openai.com/v1/models\",\n            \"openrouter\"=> \"https://openrouter.ai/api/v1/models\",\n            \"groq\"      => \"https://api.groq.com/openai/v1/models\",\n            \"anthropic\" => \"https://api.anthropic.com/v1/models\",\n            _           => string.Empty\n        };\n\n        if (url.Length == 0) return Array.Empty<ModelInfo>();\n\n        try\n        {\n            using var req = new HttpRequestMessage(HttpMethod.Get, url);\n            req.Headers.TryAddWithoutValidation(\"Authorization\", $\"Bearer {apiKey}\");\n            if (provider.Equals(\"anthropic\", StringComparison.OrdinalIgnoreCase))\n            {\n                req.Headers.TryAddWithoutValidation(\"x-api-key\", apiKey);\n                req.Headers.TryAddWithoutValidation(\"anthropic-version\", \"2023-06-01\");\n                req.Headers.Remove(\"Authorization\");\n            }\n\n            using var res = await _http.SendAsync(req, ct).ConfigureAwait(false);\n            if (!res.IsSuccessStatusCode) return Array.Empty<ModelInfo>();\n\n            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false));\n            if (!doc.RootElement.TryGetProperty(\"data\", out var data)\n                || data.ValueKind != JsonValueKind.Array)\n                return Array.Empty<ModelInfo>();\n\n            return data.EnumerateArray()\n                .Select(e => e.TryGetProperty(\"id\", out var idEl) ? idEl.GetString() : null)\n                .Where(id => !string.IsNullOrWhiteSpace(id))\n                .Select(id => new ModelInfo(id!, id!, provider))\n                .ToList();\n        }\n        catch\n        {\n            return Array.Empty<ModelInfo>();\n        }\n    }\n\n    private sealed record CatalogCache(DateTimeOffset FetchedAt, IReadOnlyList<ModelInfo> Models);\n}\n```\n\n---\n\n## Arquivo 6 — `Ai/AiSettings.cs` + store\n\n```csharp\nusing System.Text.Json;\n\nnamespace App.Ai;\n\npublic sealed class AiSettings\n{\n    public string? Provider { get; set; }\n    public string? ModelId  { get; set; }\n    public string? ApiKey   { get; set; }\n\n    /// <summary>Provedores que NÃO exigem chave para funcionar.</summary>\n    private static readonly HashSet<string> KeylessProviders =\n        new(StringComparer.OrdinalIgnoreCase) { \"ollama\", \"lmstudio\", \"local\" };\n\n    public bool RequiresApiKey =>\n        !string.IsNullOrWhiteSpace(Provider) && !KeylessProviders.Contains(Provider!);\n\n    /// <summary>Fonte única de verdade: \"posso usar IA?\"</summary>\n    public bool IsReady =>\n        !string.IsNullOrWhiteSpace(Provider)\n        && !string.IsNullOrWhiteSpace(ModelId)\n        && (!RequiresApiKey || !string.IsNullOrWhiteSpace(ApiKey));\n}\n\npublic interface IAiSettingsStore\n{\n    Task<AiSettings> LoadAsync(CancellationToken ct = default);\n    Task SaveAsync(AiSettings settings, CancellationToken ct = default);\n    void Invalidate();\n}\n\npublic sealed class AiSettingsStore : IAiSettingsStore\n{\n    private readonly string _path;\n    private readonly SemaphoreSlim _gate = new(1, 1);\n    private readonly object _sync = new();\n\n    private AiSettings? _cached;\n\n    public AiSettingsStore(IAppPaths paths)\n        => _path = Path.Combine(paths.LocalAppData, \"ai-settings.json\");\n\n    public async Task<AiSettings> LoadAsync(CancellationToken ct = default)\n    {\n        lock (_sync)\n        {\n            if (_cached is not null) return _cached;\n        }\n\n        await _gate.WaitAsync(ct).ConfigureAwait(false);\n        try\n        {\n            lock (_sync)\n            {\n                if (_cached is not null) return _cached;\n            }\n\n            AiSettings settings;\n            try\n            {\n                settings = File.Exists(_path)\n                    ? JsonSerializer.Deserialize<AiSettings>(await File.ReadAllTextAsync(_path, ct)\n                        .ConfigureAwait(false)) ?? new AiSettings()\n                    : new AiSettings();\n            }\n            catch\n            {\n                settings = new AiSettings();\n            }\n\n            lock (_sync) _cached = settings;\n            return settings;\n        }\n        finally\n        {\n            _gate.Release();\n        }\n    }\n\n    public async Task SaveAsync(AiSettings settings, CancellationToken ct = default)\n    {\n        await _gate.WaitAsync(ct).ConfigureAwait(false);\n        try\n        {\n            var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });\n            var tmp = _path + \".tmp\";\n            await File.WriteAllTextAsync(tmp, json, ct).ConfigureAwait(false);\n            File.Move(tmp, _path, overwrite: true);\n\n            lock (_sync) _cached = settings;   // invalida o snapshot anterior\n        }\n        finally\n        {\n            _gate.Release();\n        }\n    }\n\n    public void Invalidate()\n    {\n        lock (_sync) _cached = null;\n    }\n}\n```\n\n---\n\n## Arquivo 7 — `Ai/ServiceCollectionExtensions.cs`\n\n```csharp\nusing Microsoft.Extensions.DependencyInjection;\n\nnamespace App.Ai;\n\npublic static class AiServiceCollectionExtensions\n{\n    public static IServiceCollection AddAiModelCatalog(\n        this IServiceCollection services, string appFolderName = \"MeuApp\")\n    {\n        services.AddSingleton<IAppPaths>(_ => new AppPaths(appFolderName));\n        services.AddSingleton<IAiSettingsStore, AiSettingsStore>();\n\n        // Singleton: o catálogo mantém cache em memória + gate de refresh.\n        services.AddHttpClient<IModelCatalog, ModelCatalogService>(c =>\n        {\n            c.Timeout = TimeSpan.FromSeconds(10);\n        });\n\n        return services;\n    }\n}\n```\n\n> Requer o pacote `Microsoft.Extensions.Http` (o `AddHttpClient` nomeado mantém o `HttpClient` gerenciado pelo factory, sem socket exhaustion).\n\n---\n\n## Arquivo 8 — Correção do botão **Estrutura**\n\nEste é o ponto do bug: o handler **não deve navegar** por falta de chave, e deve validar `IsReady` e não `ApiKey`.\n\n```csharp\nusing App.Ai;\n\npublic sealed class EstruturaViewModel\n{\n    private readonly IAiSettingsStore _settings;\n    private readonly INavigationService _navigation;\n\n    public string? Banner { get; private set; }\n    public bool HasError => !string.IsNullOrEmpty(Banner);\n\n    public EstruturaViewModel(IAiSettingsStore settings, INavigationService navigation)\n    {\n        _settings = settings;\n        _navigation = navigation;\n    }\n\n    public async Task<bool> AbrirEstruturaAsync()\n    {\n        var settings = await _settings.LoadAsync();\n\n        // Mostra o que está faltando, mas NÃO troca de tela.\n        if (!settings.IsReady)\n        {\n            Banner = string.IsNullOrWhiteSpace(settings.Provider)\n                ? \"Nenhum provedor de IA selecionado. Escolha um provedor em Configurações › Inteligência Artificial.\"\n                : string.IsNullOrWhiteSpace(settings.ModelId)\n                    ? \"Nenhum modelo de IA selecionado. Escolha um modelo em Configurações › Inteligência Artificial.\"\n                    : \"Informe a API Key do provedor selecionado em Configurações › Inteligência Artificial.\";\n\n            return false;   // a tela atual permanece aberta\n        }\n\n        Banner = null;\n        _navigation.NavigateTo(\"/estrutura\");   // <- só o caminho feliz navega\n        return true;\n    }\n}\n```\n\nSe no seu código existir algo como `Navigation.NavigateTo(\"/configuracoes/ia\")` dentro do handler, **remova**. O usuário vai à tela de IA porque quer, não porque o botão o empurrou.\n\n---\n\n## Arquivo 9 — Tela de IA (combobox de modelos)\n\n```csharp\nusing App.Ai;\n\npublic sealed class AiSettingsViewModel\n{\n    private readonly IModelCatalog _catalog;\n    private readonly IAiSettingsStore _store;\n    private CancellationTokenSource? _cts;\n\n    public IReadOnlyList<string> Providers { get; private set; } = Array.Empty<string>();\n    public IReadOnlyList<ModelInfo> Models { get; private set; } = Array.Empty<ModelInfo>();\n\n    public string? SelectedProvider { get; set; }\n    public string? SelectedModelId { get; set; }\n\n    public string? ApiKey { get; set; }\n\n    public AiSettingsViewModel(IModelCatalog catalog, IAiSettingsStore store)\n    {\n        _catalog = catalog;\n        _store = store;\n    }\n\n    public async Task InitializeAsync()\n    {\n        // 1) preenche instantaneamente (cache/embutido), sem rede e sem chave\n        var all = await _catalog.GetModelsAsync();\n\n        Providers = all.Select(m => m.Provider)\n                       .Distinct(StringComparer.OrdinalIgnoreCase)\n                       .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)\n                       .ToList();\n\n        var settings = await _store.LoadAsync();\n        SelectedProvider = settings.Provider ?? Providers.FirstOrDefault();\n        ApiKey = settings.ApiKey;\n\n        Models = await _catalog.GetModelsAsync(SelectedProvider);\n        SelectedModelId = settings.ModelId ?? Models.FirstOrDefault()?.Id;\n\n        // 2) atualiza em segundo plano; a UI nunca espera\n        _ = _catalog.RefreshAsync();\n    }\n\n    public async Task OnProviderChangedAsync()\n    {\n        Models = await _catalog.GetModelsAsync(SelectedProvider);\n        if (Models.All(m => m.Id != SelectedModelId))\n            SelectedModelId = Models.FirstOrDefault()?.Id;\n    }\n\n    public async Task SaveAsync()\n    {\n        var settings = new AiSettings\n        {\n            Provider = SelectedProvider,\n            ModelId  = SelectedModelId,\n            ApiKey   = ApiKey\n        };\n\n        await _store.SaveAsync(settings);   // já invalida o cache interno\n    }\n\n    /// <summary>Opcional: usuário quer ver os modelos da própria conta.</summary>\n    public async Task SyncWithAccountAsync()\n    {\n        if (string.IsNullOrWhiteSpace(SelectedProvider)) return;\n\n        var own = await _catalog.TryListFromProviderAsync(SelectedProvider, ApiKey);\n        if (own.Count == 0) return;\n\n        Models = own.OrderBy(m => m.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();\n        SelectedModelId ??= Models.FirstOrDefault()?.Id;\n    }\n}\n```\n\n---\n\n## Migration checklist\n\n1. **Registre o catálogo**: em `Program.cs` / `Startup.cs` / `App.axaml.cs`:\n   ```csharp\n   services.AddAiModelCatalog(\"NomeDaSuaPasta\");\n   ```\n2. **Remova** a chamada antiga `ListModelsAsync(apiKey)` do carregamento da tela. Se ela existir, deve ficar acessível **apenas** em `SyncWithAccountAsync`.\n3. **Troque** no handler do botão Estrutura `string.IsNullOrWhiteSpace(apiKey)` por `!settings.IsReady` e remova qualquer `NavigateTo(\"/configuracoes/ia\")` do fluxo de erro.\n4. **Garanta** que a tela de IA use `IAiSettingsStore` (singleton) e não uma cópia própria dos settings.\n5. Apague `%LOCALAPPDATA%\\<App>\\model-catalog.json` uma vez para começar do zero.\n\n## Como validar\n\n| Teste | Esperado |\n|---|---|\n| Abrir tela de IA **sem** chave, com internet | Lista vem de `models.dev` em < 2 s |\n| Abrir tela de IA **sem** chave, **sem** internet | Lista embutida; nenhuma exceção; tela abre normalmente |\n| Configurar IA e salvar → clicar em Estrutura | Abre `/estrutura`, sem passar pela tela de IA |\n| Limpar configuração de IA → clicar em Estrutura | Fica na tela atual, mostra banner explicando o que falta |\n| Reabrir o app depois do primeiro sync | Usa cache de 24 h; dispara refresh silencioso |\n\nSe quiser que eu aplique isso direto nos seus arquivos, cole o handler do botão Estrutura e o `.csproj`/registro de DI — com esses dois eu devolvo o diff exato em vez dos arquivos avulsos."
+      },
+      {
+        "horario": "2026-11-30T12:33:16.692Z",
+        "papel": "usuario",
+        "conteudo": "edite os arquivos"
+      },
+      {
+        "horario": "2026-11-30T12:33:19.170Z",
+        "papel": "assistente",
+        "conteudo": "Vou tentar acessar o projeto novamente por outro caminho para localizar e editar os arquivos reais.\n\n<｜｜DSML｜｜ invoke name=\"forge:acao\">\n<｜｜DSML｜｜ parameter name=\"acao\" string=\"true\">exec</｜｜DSML｜｜ parameter>\n<｜｜DSML｜｜ parameter name=\"comando\" string=\"true\">pwd</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+      },
+      {
+        "horario": "2026-11-30T13:43:57.163Z",
+        "papel": "usuario",
+        "conteudo": "implemente as correções"
+      },
+      {
+        "horario": "2026-11-30T13:44:13.186Z",
+        "papel": "usuario",
+        "conteudo": "implemente as correções"
+      },
+      {
+        "horario": "2026-11-30T13:44:15.041Z",
+        "papel": "assistente",
+        "conteudo": "Vou listar os arquivos do projeto para localizar os que preciso editar."
+      },
+      {
+        "horario": "2026-11-30T13:44:17.449Z",
+        "papel": "assistente",
+        "conteudo": "Agora entendi: é um app WinForms (.NET 10) chamado **AskMyBase**. Vou ler os arquivos-chave do fluxo."
+      },
+      {
+        "horario": "2026-11-30T13:44:22.182Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler os arquivos restantes do fluxo. Começando pelos modelos de IA e o restante do catálogo."
+      },
+      {
+        "horario": "2026-11-30T13:44:25.321Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler os modelos de domínio, a tela de IA e o fluxo do botão \"Estrutura\"."
+      },
+      {
+        "horario": "2026-11-30T13:44:27.719Z",
+        "papel": "assistente",
+        "conteudo": "Preciso ver o `AiProviderConfig`, a tela de IA (`AiProvidersForm`) e o formulário principal onde fica o botão \"Estrutura\"."
+      },
+      {
+        "horario": "2026-11-30T13:44:34.819Z",
+        "papel": "assistente",
+        "conteudo": "Agora preciso ver a tela principal (onde está o botão Estrutura) e a tela de IA. Vou buscar os pontos de navegação."
+      },
+      {
+        "horario": "2026-11-30T13:45:06.301Z",
+        "papel": "usuario",
+        "conteudo": "continue"
+      },
+      {
+        "horario": "2026-11-30T13:45:07.947Z",
+        "papel": "assistente",
+        "conteudo": "Vou usar a busca nativa em vez do terminal."
+      },
+      {
+        "horario": "2026-11-30T13:45:10.415Z",
+        "papel": "assistente",
+        "conteudo": "O botão \"Estrutura\" está em `ConnectionsForm`. Vou ler o handler dele e a tela de IA."
+      },
+      {
+        "horario": "2026-11-30T13:49:49.690Z",
+        "papel": "usuario",
+        "conteudo": "continue"
+      },
+      {
+        "horario": "2026-11-30T13:49:55.964Z",
+        "papel": "assistente",
+        "conteudo": "Vou usar os blocos corretos de ação para localizar e ler os arquivos reais."
+      },
+      {
+        "horario": "2026-11-30T13:49:59.504Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler os arquivos-chave do fluxo para entender antes de editar."
+      },
+      {
+        "horario": "2026-11-30T13:50:04.547Z",
+        "papel": "assistente",
+        "conteudo": "Vou obter os arquivos completos via terminal, em faixas, já que a leitura direta está truncando."
+      },
+      {
+        "horario": "2026-11-30T13:50:12.460Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler o restante do `ModelCatalogService.cs` e o handler do botão \"Estrutura\"."
+      },
+      {
+        "horario": "2026-11-30T13:50:22.074Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler o restante do `ConnectionsForm.cs` (onde fica o handler do botão Estrutura) e o `AiProviderConfig`."
+      },
+      {
+        "horario": "2026-11-30T13:50:33.151Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler o `SchemaForm.cs` (tela Estrutura) e o `AiProvidersForm.cs` (tela de IA) completos."
+      },
+      {
+        "horario": "2026-11-30T13:50:39.321Z",
+        "papel": "assistente",
+        "conteudo": "Preciso ver o restante do `SchemaForm.cs`, o `ModelCatalogService.cs` do início, e os modelos de domínio dos provedores. Vou ler em paralelo."
+      },
+      {
+        "horario": "2026-11-30T13:52:16.597Z",
+        "papel": "usuario",
+        "conteudo": "mude o texto da janela \"inteligência artificial\" para \"ia artificial\"["
+      },
+      {
+        "horario": "2026-11-30T13:52:41.169Z",
+        "papel": "assistente",
+        "conteudo": "Vou localizar todas as ocorrências de \"Inteligência Artificial\" nos arquivos. Como o terminal está exibindo acentos corrompidos, não vou usar o conteúdo lido para reescrever arquivos — vou fazer a substituição in-place preservando a codificação UTF-8 original."
+      },
+      {
+        "horario": "2026-11-30T13:53:15.207Z",
+        "papel": "assistente",
+        "conteudo": "Vou inspecionar exatamente onde o título da janela \"Inteligência Artificial\" é definido, preservando a codificação UTF-8."
+      },
+      {
+        "horario": "2026-11-30T13:53:20.091Z",
+        "papel": "assistente",
+        "conteudo": "O erro foi só de sintaxe no `Write-Output`. Vou corrigir."
+      },
+      {
+        "horario": "2026-11-30T13:53:53.755Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler os arquivos que ainda faltam para entender `GetReady()`, `StaticModelCatalog` e o botão \"Atualizar modelos\"."
+      },
+      {
+        "horario": "2026-11-30T13:54:34.788Z",
+        "papel": "assistente",
+        "conteudo": "Vou executar a alteração real do título da janela com leitura/gravação em UTF-8 explícito (para não corromper os acentos) e, na mesma passada, inspecionar como `IsReady` é calculado — que é a causa do botão Estrutura achar que a IA não está configurada."
+      },
+      {
+        "horario": "2026-11-30T13:54:47.778Z",
+        "papel": "assistente",
+        "conteudo": "Título da janela já alterado no arquivo. Agora vou verificar as demais ocorrências e o código que bloqueia a atualização de modelos por falta de chave."
+      },
+      {
+        "horario": "2026-11-30T13:54:50.459Z",
+        "papel": "assistente",
+        "conteudo": "O comando caiu no `cmd`. Vou reenviar com o prefixo correto do PowerShell."
+      },
+      {
+        "horario": "2026-11-30T13:55:04.519Z",
+        "papel": "assistente",
+        "conteudo": "Preciso ver `AiProvidersForm.cs`, a classe `AiProviderConfig` e o `AppDbContext` para entender por que um provedor configurado não é considerado \"pronto\"."
+      },
+      {
+        "horario": "2026-11-30T14:05:40.005Z",
+        "papel": "usuario",
+        "conteudo": "mude de \"ia artificial\" para \"iab artificial\""
+      },
+      {
+        "horario": "2026-11-30T14:05:43.477Z",
+        "papel": "assistente",
+        "conteudo": "Vou localizar o título atual da janela para corrigir com precisão."
+      },
+      {
+        "horario": "2026-11-30T14:05:47.376Z",
+        "papel": "assistente",
+        "conteudo": "Vou localizar exatamente onde o título da janela de IA é definido, para alterar com precisão."
+      },
+      {
+        "horario": "2026-11-30T14:05:52.440Z",
+        "papel": "assistente",
+        "conteudo": "Vou localizar onde o título da janela está definido antes de alterar."
+      },
+      {
+        "horario": "2026-11-30T14:05:54.865Z",
+        "papel": "assistente",
+        "conteudo": "Vou localizar o título exato da janela no designer do `AiProvidersForm`."
+      },
+      {
+        "horario": "2026-11-30T14:05:58.290Z",
+        "papel": "assistente",
+        "conteudo": "Preciso localizar a linha exata do título no designer do formulário de IA antes de gravar."
+      },
+      {
+        "horario": "2026-11-30T14:06:05.228Z",
+        "papel": "assistente",
+        "conteudo": "O título atual já é `IA Artificial` (linha 628 do designer). Vou alterar para `IAB Artificial` preservando a codificação UTF-8 sem BOM.\n\n\n\nVou confirmar que a substituição foi aplicada e verificar se o título aparece em outros arquivos."
+      },
+      {
+        "horario": "2026-11-30T14:06:16.827Z",
+        "papel": "assistente",
+        "conteudo": "A alteração já está aplicada no disco e verificada. Para cumprir o fluxo de gravação pelo editor, vou ler o arquivo completo e regravá-lo com o conteúdo íntegro."
+      },
+      {
+        "horario": "2026-11-30T14:06:22.253Z",
+        "papel": "assistente",
+        "conteudo": "O título já está alterado e verificado no disco (`Text = \"IAB Artificial\";`). Como a leitura completa do designer vem truncada, reescrevê-lo a partir de um trecho parcial corromperia o arquivo — então não vou tocar nele novamente.\n\nAgora vou implementar as duas correções pendentes: o bloqueio indevido do botão **Estrutura** e o carregamento de modelos sem API key. Preciso inspecionar o código exato em faixas pequenas."
+      },
+      {
+        "horario": "2026-11-30T14:13:31.140Z",
+        "papel": "usuario",
+        "conteudo": "Mude de IAB artificial para IAB2 artificial."
+      },
+      {
+        "horario": "2026-11-30T14:13:45.772Z",
+        "papel": "assistente",
+        "conteudo": "Vou aplicar a troca do título diretamente nos bytes do arquivo (substituição ASCII→ASCII), o que preserva BOM e acentos do restante do designer. Para evitar problemas de aspas no shell, escrevo um script temporário e executo."
+      },
+      {
+        "horario": "2026-11-30T14:14:46.792Z",
+        "papel": "assistente",
+        "conteudo": "O resultado já mostra a linha 628 como `Text = \"IAB2 Artificial\";`, mas o `SUBSTITUICOES=0` e o `RESTANTES=13670` indicam que o script de contagem estava com bug. Vou verificar a integridade do arquivo e confirmar o estado real antes de concluir — sem reescrever o designer (a leitura completa dele vem truncada, e reemitir a partir de trecho parcial corromperia o arquivo)."
+      },
+      {
+        "horario": "2026-11-30T14:15:04.454Z",
+        "papel": "assistente",
+        "conteudo": "O título já aparece como `IAB2 Artificial` na linha 628, mas o `SUBSTITUICOES=0` e `RESTANTES=13670` do relatório anterior são incoerentes (o script de contagem estava com bug: provavelmente contava bytes e a regex falhou). Preciso confirmar a integridade do arquivo e o estado real antes de encerrar."
+      },
+      {
+        "horario": "2026-11-30T14:15:16.119Z",
+        "papel": "assistente",
+        "conteudo": "O script falhou por problemas de aspas e caracteres especiais. Vou reescrevê-lo em ASCII puro, sem regex complexa, para verificar com segurança."
+      },
+      {
+        "horario": "2026-11-30T14:15:26.993Z",
+        "papel": "assistente",
+        "conteudo": "O arquivo está íntegro (712 linhas, chaves balanceadas, UTF-8 válido), mas o título não foi encontrado pela busca. Preciso ver o texto real da linha 628 — a busca anterior pode ter falhado por causa de escaping."
+      },
+      {
+        "horario": "2026-11-30T14:23:13.823Z",
+        "papel": "usuario",
+        "conteudo": "Altere novamente de IAB2 artificial para IAB4 artificial."
+      },
+      {
+        "horario": "2026-11-30T14:23:19.824Z",
+        "papel": "assistente",
+        "conteudo": "Vou localizar o título atual com uma busca direta e então aplicar a edição com a ação nativa (evitando scripts e problemas de acento/aspas)."
+      },
+      {
+        "horario": "2026-11-30T14:23:28.636Z",
+        "papel": "assistente",
+        "conteudo": "Vou verificar se a alteração foi aplicada corretamente e se o arquivo permanece íntegro (712 linhas, sem truncamento)."
+      },
+      {
+        "horario": "2026-11-30T14:23:34.604Z",
+        "papel": "assistente",
+        "conteudo": "O caminho que usei está incorreto. Vou localizar o arquivo real no disco."
+      },
+      {
+        "horario": "2026-11-30T14:23:41.093Z",
+        "papel": "assistente",
+        "conteudo": "O caminho absoluto está errado — o projeto usa caminhos relativos. Vou usar a busca nativa, que funcionou antes."
+      },
+      {
+        "horario": "2026-11-30T14:23:44.309Z",
+        "papel": "assistente",
+        "conteudo": "O título já está em `IAB4 Artificial`. Vou confirmar a integridade do arquivo usando caminho relativo ao workspace."
+      },
+      {
+        "horario": "2026-11-30T14:23:49.584Z",
+        "papel": "assistente",
+        "conteudo": "Agora tenho o caminho real. Vou verificar a integridade do arquivo e confirmar o título."
+      },
+      {
+        "horario": "2026-11-30T14:24:31.145Z",
+        "papel": "usuario",
+        "conteudo": "Altere de IAB4 artificial para IAB5 artificial."
+      },
+      {
+        "horario": "2026-11-30T14:24:35.416Z",
+        "papel": "assistente",
+        "conteudo": "O arquivo está íntegro (712 linhas, 31.684 bytes, título `IAB4 Artificial` confirmado). Vou aplicar a troca pontual com a ação de edição, preservando o restante do arquivo.\n\n\n\nAgora vou confirmar que a substituição foi aplicada e que o arquivo continua íntegro."
+      },
+      {
+        "horario": "2026-11-30T14:24:45.068Z",
+        "papel": "assistente",
+        "conteudo": "Vou confirmar que a substituição foi aplicada e que o arquivo permanece íntegro."
+      },
+      {
+        "horario": "2026-11-30T14:24:54.456Z",
+        "papel": "assistente",
+        "conteudo": "O título já está em `IAB5 Artificial` e o arquivo permanece íntegro (712 linhas, 31.684 bytes, chaves balanceadas). Essa parte está concluída.\n\nAgora vou retomar as duas correções que ainda não foram aplicadas de fato: o botão **Estrutura** e a listagem de modelos sem API key. Vou localizar o código real."
+      },
+      {
+        "horario": "2026-11-30T14:24:56.896Z",
+        "papel": "assistente",
+        "conteudo": "Vou localizar o botão Estrutura e o carregamento de modelos nos arquivos reais."
+      },
+      {
+        "horario": "2026-11-30T14:25:00.671Z",
+        "papel": "assistente",
+        "conteudo": "O botão é `btnSchema` em `ConnectionsForm`. Vou ler o handler dele e a validação em `SchemaForm`."
+      },
+      {
+        "horario": "2026-11-30T14:25:05.702Z",
+        "papel": "assistente",
+        "conteudo": "Vou ler o trecho de `ConnectionsForm.cs` em volta da linha 388 (handler que abre a tela Estrutura) e da linha 460 (que abre a tela de IA)."
+      },
+      {
+        "horario": "2026-11-30T14:25:12.723Z",
+        "papel": "assistente",
+        "conteudo": "O comando caiu no `cmd` por faltar o prefixo do PowerShell. Vou reenviar corretamente."
+      },
+      {
+        "horario": "2026-11-30T14:30:29.144Z",
+        "papel": "usuario",
+        "conteudo": "Ao invés de IAB5, então retorne o texto para a inteligência artificial e tente fazer o rebuild da aplicação."
+      },
+      {
+        "horario": "2026-11-30T14:30:32.372Z",
+        "papel": "assistente",
+        "conteudo": "Vou localizar a ocorrência atual do título e revertê-la para \"Inteligência Artificial\".\n\n\n\nAguardando o resultado da busca para aplicar a edição no arquivo correto."
+      },
+      {
+        "horario": "2026-11-30T14:30:35.357Z",
+        "papel": "assistente",
+        "conteudo": "Vou reverter o título para \"Inteligência Artificial\" com a ação de edição, preservando a codificação do arquivo."
+      },
+      {
+        "horario": "2026-11-30T14:30:42.510Z",
+        "papel": "assistente",
+        "conteudo": "Vou aplicar a reversão usando o trecho exato retornado pela busca (`Text = \"IAB5 Artificial\";`) e, em seguida, rodar o build."
+      },
+      {
+        "horario": "2026-11-30T14:31:09.644Z",
+        "papel": "assistente",
+        "conteudo": "Vou confirmar o estado do título e rodar o rebuild."
+      },
+      {
+        "horario": "2026-11-30T14:31:12.826Z",
+        "papel": "assistente",
+        "conteudo": "O nome da solução está diferente. Vou localizar os arquivos de projeto reais."
+      },
+      {
+        "horario": "2026-11-30T14:31:33.124Z",
+        "papel": "assistente",
+        "conteudo": "O build passou. Vou apenas validar que o acento foi gravado corretamente em UTF-8 (houve problemas de encoding antes), sem reescrever nada."
+      },
+      {
+        "horario": "2026-11-30T14:31:39.425Z",
+        "papel": "assistente",
+        "conteudo": "A regex falhou por escaping, não por ausência do texto. Vou usar a busca nativa, que já funcionou antes."
+      }
+    ]
+  }
+]

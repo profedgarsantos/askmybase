@@ -87,9 +87,10 @@ public partial class RulesForm : AppForm
     // ---------------- Provedores ----------------
 
     /// <summary>
-    /// IA usada na geracao: apenas as ativas e com o teste de chamada aprovado.
-    /// Quando nao ha nenhuma pronta, avisa e abre a tela de Inteligencia Artificial
-    /// para cadastrar a API key e testar a chamada.
+    /// IA usada na geracao: apenas as ativas e configuradas (chave informada ou Claude
+    /// via CLI). O teste de chamada e opcional.
+    /// Quando nao ha nenhuma configurada, avisa e abre a tela de Inteligencia Artificial
+    /// para cadastrar a API key.
     /// </summary>
     private void LoadProviders(bool promptIfEmpty = true)
     {
@@ -131,7 +132,7 @@ public partial class RulesForm : AppForm
     private void PromptAiSetup()
     {
         Notify(
-            "Nenhuma IA pronta para uso. Cadastre a API key e teste a chamada na tela de Inteligência Artificial.",
+            "Nenhuma IA configurada. Cadastre a API key (ou use o Claude via CLI) na tela de Inteligência Artificial.",
             UiTheme.Danger);
 
         using var form = new AiProvidersForm();

@@ -173,8 +173,8 @@ public sealed class AiProviderRepository
     }
 
     /// <summary>
-    /// Provedores liberados para as telas de analise: ativos, com o teste de chamada
-    /// aprovado e (no modo API) com a chave cadastrada.
+    /// Provedores liberados para as telas de analise: ativos e, no modo API, com a
+    /// chave cadastrada. O teste de chamada e opcional (apenas diagnostico).
     /// </summary>
     public List<AiProviderConfig> GetReady()
         => GetAll().Where(p => p.IsReady).ToList();
@@ -381,8 +381,31 @@ public sealed class ModelCatalogRepository
             current.FetchedUtc = entry.FetchedUtc;
             current.IsNew = entry.IsNew;
             current.Notes = entry.Notes;
+
+            // A API de modelos nao informa essa capacidade; nesse caso preserva o valor
+            // ja descoberto pelo catalogo publico ou por uma chamada real.
+            if (entry.SupportsTemperature is not null)
+                current.SupportsTemperature = entry.SupportsTemperature;
         }
 
+        context.SaveChanges();
+    }
+
+    /// <summary>
+    /// Grava a capacidade de "temperature" descoberta em uma chamada real, para que
+    /// as proximas chamadas omitam o parametro e o editor desative o campo.
+    /// </summary>
+    public void SetTemperatureSupport(string provider, string modelId, bool supported)
+    {
+        using var context = _db.CreateContext();
+
+        var entry = context.ModelCatalog
+            .FirstOrDefault(e => e.Provider == provider && e.ModelId == modelId);
+
+        if (entry is null || entry.SupportsTemperature == supported)
+            return;
+
+        entry.SupportsTemperature = supported;
         context.SaveChanges();
     }
 

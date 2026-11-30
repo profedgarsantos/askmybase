@@ -17,6 +17,12 @@ public partial class AiProvidersForm : AppForm
     /// <summary>Quantidade de modelos recentes trazidos pelo botao "Atualizar modelos".</summary>
     private const int RecentModels = 15;
 
+    /// <summary>Temperatura usada pelo app quando o modelo aceita o parametro.</summary>
+    private const decimal DefaultTemperature = 0.20m;
+
+    /// <summary>Valor que o provedor assume quando o parametro "temperature" e omitido.</summary>
+    private const decimal ProviderDefaultTemperature = 1.00m;
+
     private sealed class ProviderRow
     {
         public long Id { get; set; }
@@ -44,8 +50,10 @@ public partial class AiProvidersForm : AppForm
         cboMode.Items.Add("API (HTTP)");
         cboMode.Items.Add("CLI (claude instalado)");
 
-        chkShowKey.CheckedChanged += (_, _) => txtApiKey.UseSystemPasswordChar = !chkShowKey.Checked;
-        txtApiKey.UseSystemPasswordChar = true;
+        chkShowKey.CheckedChanged += (_, _) => ApplyApiKeyMask();
+        ApplyApiKeyMask();
+
+        cboModel.SelectedIndexChanged += (_, _) => ApplyModelTemperatureDefault();
 
         txtHelp.Text =
             "Provedores de IA\r\n\r\n" +
@@ -59,14 +67,17 @@ public partial class AiProvidersForm : AppForm
             "API key: fica gravada no banco local criptografado (SQLCipher), protegido pela senha " +
             "mestra. Use \"Mostrar chave\" apenas para conferir o valor digitado.\r\n\r\n" +
             "Endereço base, modelo padrão, máximo de tokens e temperatura são enviados nas chamadas. " +
-            "\"Atualizar modelos\" consulta a API do provedor selecionado e recarrega a lista com os " +
-            "15 modelos mais recentes. \"Testar chamada\" faz uma chamada curta para confirmar " +
+            "Modelos que não aceitam temperatura (como os Claude 5) usam automaticamente o padrão do " +
+            "provedor e o campo de temperatura fica desativado. \"Atualizar modelos\" carrega os 15 " +
+            "modelos mais recentes do catálogo público de modelos " +
+            "(Claude, ChatGPT e DeepSeek), sem precisar de API key; provedores personalizados consultam " +
+            "a própria API e exigem a chave. \"Testar chamada\" faz uma chamada curta para confirmar " +
             "que a configuração está funcionando.\r\n\r\n" +
             "Marque \"Padrão das telas\" para que este provedor e o modelo escolhido sejam " +
             "selecionados automaticamente nas telas de Estrutura, Perguntas e Código-fonte.\r\n\r\n" +
-            "Apenas provedores ativos com a chamada de teste aprovada aparecem como opção nas telas " +
-            "de análise. No modo API a chave também precisa estar cadastrada; no modo CLI não é " +
-            "necessária chave. Os provedores personalizados podem ser excluídos pelo botão " +
+            "Apenas provedores ativos e, no modo API, com a chave cadastrada aparecem como opção nas telas " +
+            "de análise. No modo CLI não é necessária chave. O teste de chamada é opcional e serve para " +
+            "conferir a configuração. Os provedores personalizados podem ser excluídos pelo botão " +
             "\"Excluir provedor\".";
 
         RefreshData();
@@ -164,6 +175,7 @@ public partial class AiProvidersForm : AppForm
         chkDefault.Checked = AppServices.Current.Providers.GetDefaultProviderId() == config.Id;
 
         LoadModelOptions();
+        ApplyModelTemperatureDefault(notify: false);
     }
 
     private AiProviderConfig? ResolveCurrent()
@@ -180,6 +192,10 @@ public partial class AiProvidersForm : AppForm
 
         if (config is null)
             return;
+
+        // Evita que o preenchimento do combo dispare o ajuste automatico de temperatura
+        // (que so deve reagir a uma escolha do usuario).
+        _loading = true;
 
         try
         {
@@ -200,6 +216,10 @@ public partial class AiProvidersForm : AppForm
         catch (Exception ex)
         {
             SetStatus("Falha ao carregar os modelos: " + ex.Message, UiTheme.Danger);
+        }
+        finally
+        {
+            _loading = false;
         }
     }
 
@@ -394,23 +414,36 @@ public partial class AiProvidersForm : AppForm
 
         try
         {
+            // A chamada usa exatamente os valores do formulario (BuildFromFields),
+            // inclusive a API key digitada, mesmo que ainda nao tenha sido salva.
             var client = AiClientFactory.Create(config);
             var response = await client.CompleteAsync(config,
                 "Voce responde de forma extremamente curta.",
                 "Responda apenas: conexao ok");
 
-            // Guarda o resultado para que as telas de analise possam filtrar
-            // apenas os provedores cuja chamada foi aprovada.
+            // Guarda o resultado para exibicao na lista; o teste e apenas diagnostico
+            // e nao bloqueia o uso do provedor nas telas de analise.
             AppServices.Current.Providers.SaveTestResult(config.Id,
                 response.Ok,
                 response.Ok ? response.Detail : response.Error);
 
-            RefreshData();
-            SelectProvider(config.Id);
+            config.LastTestUtc = DateTime.UtcNow;
+            config.LastTestOk = response.Ok;
+            config.LastTestMessage = response.Ok ? response.Detail : response.Error;
 
-            SetStatus(response.Ok
+            // Atualiza so a coluna "Teste" da lista: recarregar o provedor do banco
+            // aqui devolveria ao campo a chave salva e descartaria o que foi digitado.
+            UpdateTestRow(config);
+
+            var savedKey = AppServices.Current.Providers.Get(config.Id)?.ApiKey;
+            var pendingKey = savedKey is not null && !string.Equals(savedKey, config.ApiKey, StringComparison.Ordinal)
+                ? " O teste usou a chave digitada no campo; clique em Salvar para grava-la."
+                : string.Empty;
+
+            SetStatus((response.Ok
                     ? $"{config.Display}: OK em {response.Detail} — resposta: {Flatten(response.Content)}"
-                    : $"{config.Display}: falha — {response.Error}",
+                    : $"{config.Display}: falha — {response.Error}")
+                + pendingKey,
                 response.Ok ? UiTheme.Success : UiTheme.Danger);
         }
         catch (Exception ex)
@@ -425,6 +458,84 @@ public partial class AiProvidersForm : AppForm
     }
 
     // ---------------- Auxiliares ----------------
+
+    /// <summary>
+    /// Ajusta o campo de temperatura ao modelo escolhido no combo. Modelos recentes
+    /// (ex.: Claude 5) recusam "temperature"; nesse caso o campo fica desativado e a
+    /// chamada omite o parametro, valendo o padrao do provedor.
+    /// </summary>
+    private void ApplyModelTemperatureDefault(bool notify = true)
+    {
+        var config = _current;
+
+        if (_loading || config is null)
+            return;
+
+        var model = cboModel.Text.Trim();
+        var supported = true;
+
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            try
+            {
+                supported = AppServices.Current.Catalog.SupportsTemperature(config, model);
+            }
+            catch
+            {
+                supported = true;
+            }
+        }
+
+        var wasDisabled = !numTemperature.Enabled;
+        numTemperature.Enabled = supported;
+
+        if (!supported)
+        {
+            if (notify)
+            {
+                numTemperature.Value = ProviderDefaultTemperature;
+                SetStatus($"{model} nao aceita o parametro temperatura; sera usado o padrao do provedor.",
+                    UiTheme.Muted);
+            }
+        }
+        else if (wasDisabled && notify)
+        {
+            numTemperature.Value = DefaultTemperature;
+        }
+    }
+
+    /// <summary>
+    /// Atualiza apenas a coluna "Teste" da lista, sem recarregar o editor: o teste
+    /// usa os valores digitados (inclusive a API key) e eles nao podem ser perdidos.
+    /// </summary>
+    private void UpdateTestRow(AiProviderConfig config)
+    {
+        foreach (DataGridViewRow row in gridProviders.Rows)
+        {
+            if (row.DataBoundItem is not ProviderRow item || item.Id != config.Id)
+                continue;
+
+            item.Teste = config.TestDisplay;
+
+            if (gridProviders.Columns.Contains("Teste"))
+                row.Cells["Teste"].Value = item.Teste;
+
+            break;
+        }
+    }
+
+    /// <summary>
+    /// Mostra ou esconde a API key conforme a caixa "Mostrar chave". O KryptonTextBox
+    /// mantem o texto mascarado enquanto PasswordChar estiver definido, mesmo com
+    /// UseSystemPasswordChar desligado, por isso as duas propriedades sao alternadas.
+    /// </summary>
+    private void ApplyApiKeyMask()
+    {
+        var masked = !chkShowKey.Checked;
+
+        txtApiKey.UseSystemPasswordChar = false;
+        txtApiKey.PasswordChar = masked ? '●' : '\0';
+    }
 
     /// <summary>Página oficial onde a API key do provedor é gerada.</summary>
     private static string ApiKeyPageUrl(AiProviderKind kind) => kind switch

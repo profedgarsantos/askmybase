@@ -339,12 +339,11 @@ public sealed class AiProviderConfig
     };
 
     /// <summary>
-    /// Pode ser usada nas telas de analise: precisa estar ativa e ter a chamada de teste
-    /// aprovada. No modo API a chave tambem precisa estar cadastrada; o modo CLI, que
-    /// executa o Claude instalado na maquina, nao usa chave.
+    /// Pode ser usada nas telas de analise: precisa estar ativa e, no modo API, ter a
+    /// chave cadastrada. O teste de chamada e opcional e serve apenas como diagnostico
+    /// da configuracao; provedores configurados sem teste continuam disponiveis.
     /// </summary>
     public bool IsReady => IsActive
-        && LastTestOk == true
         && (Mode == AiInvocationMode.Cli || !string.IsNullOrWhiteSpace(ApiKey));
 }
 
@@ -438,6 +437,13 @@ public sealed class ModelCatalogEntry
     public DateTime FetchedUtc { get; set; } = DateTime.UtcNow;
     public bool IsNew { get; set; }
     public string Notes { get; set; } = string.Empty;
+
+    /// <summary>
+    /// O modelo aceita o parametro "temperature"? Nulo quando a fonte nao informa.
+    /// Modelos recentes (por exemplo os Claude 5) recusam o parametro com HTTP 400,
+    /// e nesse caso a chamada deve omiti-lo para valer o padrao do provedor.
+    /// </summary>
+    public bool? SupportsTemperature { get; set; }
 
     public string SourceDisplay => Source == ModelSource.Live ? "Ao vivo" : "Embutido";
     public string ReleasedDisplay => ReleasedUtc?.ToString("yyyy-MM-dd") ?? "nao informado";

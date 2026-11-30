@@ -83,7 +83,7 @@ public partial class QuestionsForm : AppForm
                 cboProvider.SelectedIndex = index >= 0 ? index : 0;
             }
             else
-                Notify("Cadastre e teste uma IA na tela de Inteligência Artificial.", UiTheme.Danger);
+                Notify("Configure uma IA (ativa e com a API key informada) na tela de Inteligência Artificial.", UiTheme.Danger);
         }
         catch (Exception ex)
         {

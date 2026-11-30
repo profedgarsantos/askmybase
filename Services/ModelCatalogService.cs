@@ -14,6 +14,21 @@ public sealed class ModelCatalogService
 {
     private const int NewThresholdDays = 90;
 
+    /// <summary>
+    /// Catalogo publico de modelos (sem autenticacao), mantido pela comunidade models.dev.
+    /// Traz os identificadores nativos de cada provedor e a data de lancamento, o que
+    /// permite listar os modelos recentes sem exigir API key.
+    /// </summary>
+    private const string PublicCatalogUrl = "https://models.dev/api.json";
+
+    /// <summary>Nome do provedor no catalogo publico.</summary>
+    private static readonly Dictionary<AiProviderKind, string> PublicCatalogIds = new()
+    {
+        [AiProviderKind.ChatGpt] = "openai",
+        [AiProviderKind.ClaudeCode] = "anthropic",
+        [AiProviderKind.DeepSeek] = "deepseek"
+    };
+
     /// <summary>Provedores realmente usados pela aplicacao; os demais saem do catalogo.</summary>
     private static readonly string[] SupportedProviders = { "OpenAI", "Anthropic", "DeepSeek" };
 
@@ -38,6 +53,31 @@ public sealed class ModelCatalogService
     public List<ModelCatalogEntry> ForProvider(AiProviderConfig provider)
         => ForProvider(AiProviderInfo.CatalogProvider(provider));
 
+    /// <summary>
+    /// O modelo aceita o parametro "temperature"? Consulta o catalogo local; quando a
+    /// capacidade e desconhecida assume que aceita (modelos antigos em geral aceitam).
+    /// </summary>
+    public bool SupportsTemperature(AiProviderConfig provider, string? modelId = null)
+    {
+        var model = string.IsNullOrWhiteSpace(modelId) ? provider.EffectiveModel : modelId.Trim();
+
+        if (string.IsNullOrWhiteSpace(model))
+            return true;
+
+        var entry = ForProvider(provider)
+            .FirstOrDefault(e => e.ModelId.Equals(model, StringComparison.OrdinalIgnoreCase));
+
+        return entry?.SupportsTemperature != false;
+    }
+
+    /// <summary>
+    /// Registra que o provedor recusou "temperature" para o modelo (HTTP 400), para
+    /// que as proximas chamadas omitam o parametro sem nova tentativa.
+    /// </summary>
+    public void MarkTemperatureUnsupported(AiProviderConfig provider)
+        => _repository.SetTemperatureSupport(AiProviderInfo.CatalogProvider(provider),
+            provider.EffectiveModel, false);
+
     /// <summary>Insere a lista embutida na primeira execucao (nao sobrescreve dados ja sincronizados).</summary>
     public void EnsureSeeded()
     {
@@ -57,14 +97,16 @@ public sealed class ModelCatalogService
     }
 
     /// <summary>
-    /// Consulta a API do provedor informado, atualiza o catalogo com o que foi encontrado
-    /// e devolve os identificadores dos modelos mais recentes, do mais novo para o mais
-    /// antigo. Usado pelo botao "Atualizar modelos" da tela de Inteligencia Artificial.
+    /// Atualiza o catalogo com os modelos mais recentes do provedor e devolve os
+    /// identificadores, do mais novo para o mais antigo. Usado pelo botao "Atualizar
+    /// modelos" da tela de Inteligencia Artificial. Os provedores embutidos sao lidos
+    /// do catalogo publico models.dev, por isso nao dependem de API key; apenas os
+    /// provedores personalizados consultam a propria API.
     /// </summary>
     public async Task<List<string>> RefreshRecentAsync(AiProviderConfig provider, int take,
         CancellationToken cancellationToken = default)
     {
-        var entries = await ReadLiveModelsAsync(provider, cancellationToken);
+        var entries = await ReadModelsAsync(provider, cancellationToken);
 
         UpsertLive(AiProviderInfo.CatalogProvider(provider), entries);
 
@@ -103,6 +145,107 @@ public sealed class ModelCatalogService
             entry.ReleasedUtc = DateTime.UtcNow;
 
         _repository.Upsert(entries);
+    }
+
+    /// <summary>
+    /// Escolhe a origem da lista: os provedores embutidos vem do catalogo publico
+    /// (sem API key); os personalizados, da propria API. Se o catalogo publico falhar
+    /// e houver chave cadastrada, a API do provedor e usada como alternativa.
+    /// </summary>
+    private async Task<List<ModelCatalogEntry>> ReadModelsAsync(AiProviderConfig provider,
+        CancellationToken ct)
+    {
+        if (provider.Kind != AiProviderKind.Custom)
+        {
+            try
+            {
+                return await ReadPublicModelsAsync(provider, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (string.IsNullOrWhiteSpace(provider.ApiKey))
+                    throw new InvalidOperationException(
+                        "nao foi possivel ler o catalogo publico de modelos (" + ex.Message
+                        + ") e nao ha API key cadastrada para consultar o provedor");
+
+                // Com chave cadastrada, tenta a API oficial do provedor.
+            }
+        }
+
+        return await ReadLiveModelsAsync(provider, ct);
+    }
+
+    /// <summary>
+    /// Le os modelos do catalogo publico models.dev, que nao exige autenticacao.
+    /// Devolve os identificadores nativos, com nome, data de lancamento e contexto.
+    /// </summary>
+    private async Task<List<ModelCatalogEntry>> ReadPublicModelsAsync(AiProviderConfig provider,
+        CancellationToken ct)
+    {
+        if (!PublicCatalogIds.TryGetValue(provider.Kind, out var publicId))
+            throw new InvalidOperationException("provedor sem catalogo publico");
+
+        using var response = await AiHttp.Client.GetAsync(PublicCatalogUrl, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"HTTP {(int)response.StatusCode} no catalogo publico de modelos");
+
+        using var document = JsonDocument.Parse(body);
+
+        if (!document.RootElement.TryGetProperty(publicId, out var providerNode)
+            || !providerNode.TryGetProperty("models", out var models))
+            throw new InvalidOperationException("o catalogo publico nao trouxe os modelos do provedor");
+
+        var providerName = AiProviderInfo.CatalogProvider(provider);
+        var requiresChatFilter = provider.Kind == AiProviderKind.ChatGpt;
+        var entries = new List<ModelCatalogEntry>();
+
+        foreach (var item in models.EnumerateObject())
+        {
+            var id = item.Name;
+
+            if (!IsNativeId(id) || (requiresChatFilter && !LooksLikeChatModel(id)))
+                continue;
+
+            var model = item.Value;
+            var display = model.TryGetProperty("name", out var nameValue) ? nameValue.GetString() : null;
+
+            int? contextLength = null;
+            if (model.TryGetProperty("limit", out var limit)
+                && limit.TryGetProperty("context", out var contextValue)
+                && contextValue.TryGetInt32(out var context))
+            {
+                contextLength = context;
+            }
+
+            // O catalogo publico informa se o modelo aceita "temperature"; modelos
+            // recentes trazem false (o parametro foi descontinuado).
+            bool? supportsTemperature = null;
+            if (model.TryGetProperty("temperature", out var temperatureValue)
+                && (temperatureValue.ValueKind == JsonValueKind.True || temperatureValue.ValueKind == JsonValueKind.False))
+            {
+                supportsTemperature = temperatureValue.GetBoolean();
+            }
+
+            entries.Add(new ModelCatalogEntry
+            {
+                Provider = providerName,
+                ModelId = id,
+                DisplayName = string.IsNullOrWhiteSpace(display) ? id : display!,
+                ContextLength = contextLength,
+                ReleasedUtc = ReadDate(model, "release_date"),
+                SupportsTemperature = supportsTemperature,
+                Source = ModelSource.Live,
+                FetchedUtc = DateTime.UtcNow,
+                Notes = "Sincronizado do catalogo publico models.dev."
+            });
+        }
+
+        if (entries.Count == 0)
+            throw new InvalidOperationException("o catalogo publico nao devolveu nenhum modelo utilizavel");
+
+        return entries;
     }
 
     /// <summary>

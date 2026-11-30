@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http;
+using System.Text.Json;
 
 namespace AskMyBase.Services.Ai;
 
@@ -50,6 +51,79 @@ internal static class AiHelpers
         var lower = model.ToLowerInvariant();
         return lower.StartsWith("o1") || lower.StartsWith("o3") || lower.StartsWith("o4")
                || lower.StartsWith("gpt-5");
+    }
+
+    /// <summary>
+    /// Mensagem devolvida pelo provedor no JSON de erro (campo "error.message"),
+    /// ou vazio quando o corpo nao segue esse formato.
+    /// </summary>
+    public static string ApiErrorMessage(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+
+            if (!document.RootElement.TryGetProperty("error", out var error))
+                return string.Empty;
+
+            if (error.ValueKind == JsonValueKind.Object
+                && error.TryGetProperty("message", out var message)
+                && message.ValueKind == JsonValueKind.String)
+                return message.GetString() ?? string.Empty;
+
+            return error.ValueKind == JsonValueKind.String ? error.GetString() ?? string.Empty : string.Empty;
+        }
+        catch (JsonException)
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Explicacao adicional para HTTP 401: a API recusou a chave, quase sempre por
+    /// copia incompleta (a chave e longa) ou por ter sido revogada no painel.
+    /// </summary>
+    public static string UnauthorizedHint(string apiKey)
+        => $" A chave enviada tem {apiKey.Trim().Length} caracteres; copie a API key inteira no painel "
+           + "do provedor e confira se ela nao foi revogada.";
+
+    /// <summary>O modelo aceita o parametro "temperature"? Consulta o catalogo local.</summary>
+    public static bool SupportsTemperature(AskMyBase.Models.AiProviderConfig config)
+    {
+        try
+        {
+            return !AppServices.IsUnlocked || AppServices.Current.Catalog.SupportsTemperature(config);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Guarda no catalogo que o provedor recusou "temperature" para o modelo.</summary>
+    public static void MarkTemperatureUnsupported(AskMyBase.Models.AiProviderConfig config)
+    {
+        try
+        {
+            if (AppServices.IsUnlocked)
+                AppServices.Current.Catalog.MarkTemperatureUnsupported(config);
+        }
+        catch
+        {
+            // O aprendizado e apenas uma otimizacao; a chamada segue sem o parametro.
+        }
+    }
+
+    /// <summary>O corpo do HTTP 400 indica que o modelo nao aceita "temperature"?</summary>
+    public static bool IndicatesTemperatureUnsupported(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body)
+            || !body.Contains("temperature", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return body.Contains("deprecated", StringComparison.OrdinalIgnoreCase)
+               || body.Contains("unsupported", StringComparison.OrdinalIgnoreCase)
+               || body.Contains("not supported", StringComparison.OrdinalIgnoreCase);
     }
 
     public static AiChatResponse Failure(string error, Stopwatch watch)

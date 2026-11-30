@@ -79,6 +79,9 @@ public partial class SchemaForm : AppForm
     {
         try
         {
+            // Provedores ativos e configurados (chave informada ou Claude via CLI); o
+            // teste de chamada e opcional e, se a chave estiver errada, o erro aparece
+            // ao clicar em "Ler e resumir".
             _providers = AppServices.Current.Providers.GetReady();
 
             cboProvider.Items.Clear();
@@ -93,7 +96,7 @@ public partial class SchemaForm : AppForm
                 cboProvider.SelectedIndex = index >= 0 ? index : 0;
             }
             else
-                SetStatus("Cadastre e teste uma IA na tela de Inteligência Artificial.", UiTheme.Danger);
+                SetStatus("Informe a API key de uma IA (ou use o Claude via CLI) na tela de Inteligência Artificial.", UiTheme.Danger);
         }
         catch (Exception ex)
         {
@@ -210,7 +213,7 @@ public partial class SchemaForm : AppForm
 
         if (provider is null)
         {
-            UiTheme.Warn(this, "Cadastre e teste uma IA antes de resumir a estrutura.");
+            UiTheme.Warn(this, "Informe a API key de uma IA (ou use o Claude via CLI) na tela de Inteligência Artificial.");
             return;
         }
 

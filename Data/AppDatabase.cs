@@ -50,6 +50,7 @@ public sealed class AppDatabase
             UpgradeQuestionsTable(context);
             UpgradeConnectionsTable(context);
             UpgradeAiProvidersTable(context);
+            UpgradeModelCatalogTable(context);
             DropObsoleteIndexes(context);
         }
 
@@ -87,6 +88,17 @@ public sealed class AppDatabase
             ("LastTestUtc", "ALTER TABLE AiProviders ADD COLUMN LastTestUtc TEXT NULL"),
             ("LastTestOk", "ALTER TABLE AiProviders ADD COLUMN LastTestOk INTEGER NULL"),
             ("LastTestMessage", "ALTER TABLE AiProviders ADD COLUMN LastTestMessage TEXT NOT NULL DEFAULT ''")
+        });
+
+    /// <summary>
+    /// Capacidade de "temperature" por modelo. Fica nula nos cofres antigos ate a
+    /// proxima atualizacao do catalogo (models.dev) ou ate uma chamada real recusar
+    /// o parametro.
+    /// </summary>
+    private static void UpgradeModelCatalogTable(AppDbContext context) => AddMissingColumns(context, "ModelCatalog",
+        new (string Name, string Ddl)[]
+        {
+            ("SupportsTemperature", "ALTER TABLE ModelCatalog ADD COLUMN SupportsTemperature INTEGER NULL")
         });
 
     /// <summary>

@@ -209,7 +209,7 @@ partial class AiProvidersForm
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 45F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
-        editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 62F));
+        editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 68F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
         editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43F));
@@ -306,17 +306,19 @@ partial class AiProvidersForm
         // 
         // txtApiKey
         // 
+        txtApiKey.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         txtApiKey.Location = new Point(0, 3);
         txtApiKey.Margin = new Padding(0, 3, 9, 3);
         txtApiKey.Name = "txtApiKey";
         txtApiKey.PasswordChar = '●';
-        txtApiKey.Size = new Size(366, 27);
+        txtApiKey.Size = new Size(528, 27);
         txtApiKey.TabIndex = 0;
-        txtApiKey.UseSystemPasswordChar = true;
+        txtApiKey.UseSystemPasswordChar = false;
         // 
         // chkShowKey
         // 
-        chkShowKey.Location = new Point(384, 4);
+        chkShowKey.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        chkShowKey.Location = new Point(404, 33);
         chkShowKey.Margin = new Padding(9, 4, 0, 0);
         chkShowKey.Name = "chkShowKey";
         chkShowKey.Size = new Size(124, 24);
